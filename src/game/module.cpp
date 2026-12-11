@@ -7,6 +7,7 @@
 #include "core/log.h"
 #include "core/config.h"
 #include "dll/ui_input.h"
+#include "model_catalog.h"
 
 #include <Windows.h>
 
@@ -19,7 +20,6 @@
 #include <iterator>
 #include <memory>
 #include <mutex>
-#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -110,6 +110,8 @@ struct MenuState {
     bool modelFieldFocused = true;
     int page = 0;
     std::string modelName;
+    std::string modelFilter;
+    int suggestionOffset = 0;
     int recentIndex = -1;
     std::string cachedModelQuery;
     uint64_t cachedCatalogGeneration = UINT64_MAX;
@@ -120,13 +122,11 @@ struct MenuState {
 };
 
 MenuState g_menu;
-bool g_networkSessionActive = false;
+std::atomic<bool> g_networkSessionActive{false};
 std::mutex g_messageMutex;
 std::mutex g_recentMutex;
 std::vector<std::string> g_recentModels;
-std::mutex g_catalogMutex;
-std::set<std::string> g_modelCatalog;
-std::atomic<uint64_t> g_catalogGeneration{0};
+ModelCatalog g_modelCatalog;
 std::atomic<uint64_t> g_recentGeneration{0};
 std::atomic<size_t> g_spawnedObjectCount{0};
 std::atomic<size_t> g_pendingSpawnRequests{0};
@@ -153,15 +153,17 @@ std::string FoldModelName(std::string value) {
 }
 
 std::vector<std::string> ModelChoices() {
-    const std::string query = FoldModelName(g_menu.modelName);
-    const uint64_t catalogGeneration = g_catalogGeneration.load(std::memory_order_relaxed);
+    const std::string query = FoldModelName(g_menu.modelFilter);
+    const uint64_t catalogGeneration = g_modelCatalog.Generation();
     const uint64_t recentGeneration = g_recentGeneration.load(std::memory_order_relaxed);
     if (g_menu.cachedModelQuery == query && g_menu.cachedCatalogGeneration == catalogGeneration &&
         g_menu.cachedRecentGeneration == recentGeneration) return g_menu.modelChoices;
+    if (g_menu.cachedModelQuery != query) g_menu.suggestionOffset = 0;
+    g_menu.recentIndex = -1;
 
     std::vector<std::string> choices;
     auto add = [&](const std::string& name) {
-        if (choices.size() >= 4 || (!query.empty() && FoldModelName(name).find(query) == std::string::npos)) return;
+        if (!query.empty() && FoldModelName(name).find(query) == std::string::npos) return;
         if (std::find(choices.begin(), choices.end(), name) == choices.end()) choices.push_back(name);
     };
     auto addRecent = [&] {
@@ -169,11 +171,7 @@ std::vector<std::string> ModelChoices() {
         for (const auto& name : g_recentModels) add(name);
     };
     auto addCatalog = [&] {
-        std::lock_guard<std::mutex> lock(g_catalogMutex);
-        for (const auto& name : g_modelCatalog) {
-            add(name);
-            if (choices.size() >= 4) break;
-        }
+        for (const auto& name : g_modelCatalog.Search(query)) add(name);
     };
     if (query.empty()) {
         addRecent();
@@ -230,10 +228,7 @@ void SaveRecentModels() {
         MC_LOG_WARN("JC3 local menu: unable to save model history");
 }
 
-size_t ModelCatalogCount() {
-    std::lock_guard<std::mutex> lock(g_catalogMutex);
-    return g_modelCatalog.size();
-}
+size_t ModelCatalogCount() { return g_modelCatalog.Count(); }
 
 uintptr_t GameAddress(uintptr_t rva) {
     const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(L"JustCause3.exe"));
@@ -255,8 +250,7 @@ void CaptureModelName(const PropertyFileResult& result) {
     if (length == 0 || length > 80) return;
     std::string model(name, length);
     if (!SafeModelName(model)) return;
-    std::lock_guard<std::mutex> lock(g_catalogMutex);
-    g_modelCatalog.insert(std::move(model));
+    g_modelCatalog.Add(std::move(model));
 }
 
 PropertyFileResult* __fastcall PropertyLookupDetour(void* file, PropertyFileResult* buffer, uint32_t hash) {
@@ -356,7 +350,7 @@ void SpawnFinished(const SpawnedObjects& objects, void* userData) {
 }
 
 bool SpawnModel(const std::string& modelName) {
-    if (g_networkSessionActive) {
+    if (g_networkSessionActive.load(std::memory_order_relaxed)) {
         SetMessage("LOCAL MENU ONLY - LEAVE THE NETWORK SESSION FIRST");
         return false;
     }
@@ -428,7 +422,7 @@ bool SpawnModel(const std::string& modelName) {
 }
 
 bool TriggerKnownEvent(const char* eventName) {
-    if (g_networkSessionActive) {
+    if (g_networkSessionActive.load(std::memory_order_relaxed)) {
         SetMessage("LOCAL MENU ONLY - LEAVE THE NETWORK SESSION FIRST");
         return false;
     }
@@ -460,7 +454,7 @@ bool TriggerKnownEvent(const char* eventName) {
 }
 
 bool SetWorldOffset(float hours) {
-    if (g_networkSessionActive) {
+    if (g_networkSessionActive.load(std::memory_order_relaxed)) {
         SetMessage("LOCAL MENU ONLY - LEAVE THE NETWORK SESSION FIRST");
         return false;
     }
@@ -486,7 +480,7 @@ bool SetWorldOffset(float hours) {
 }
 
 bool SetWorldScale(float scale) {
-    if (g_networkSessionActive) {
+    if (g_networkSessionActive.load(std::memory_order_relaxed)) {
         SetMessage("LOCAL MENU ONLY - LEAVE THE NETWORK SESSION FIRST");
         return false;
     }
@@ -514,18 +508,50 @@ bool Hit(float x, float y, float left, float top, float width, float height) {
     return x >= left && x <= left + width && y >= top && y <= top + height;
 }
 
+void ClearMenuInputQueue() {
+    ui_input::Event event{};
+    while (ui_input::PopEvent(&event)) {}
+}
+
 void CloseMenu() {
     g_menu.open = false;
     ui_input::SetCapture(false);
+    ClearMenuInputQueue();
 }
 
 void OpenMenu() {
+    ClearMenuInputQueue();
     g_menu.open = true;
     g_menu.page = 1;
     g_menu.modelFieldFocused = true;
-    g_catalogGeneration.fetch_add(1, std::memory_order_relaxed);
+    g_modelCatalog.Invalidate();
     SetMessage(g_menu.gameBuildSupported ? "TYPE A MODEL NAME, THEN CLICK SPAWN" : "THIS GAME BUILD IS NOT VERIFIED");
     ui_input::SetCapture(true);
+}
+
+void MoveSuggestionSelection(int direction) {
+    const auto choices = ModelChoices();
+    if (choices.empty()) return;
+    const int count = static_cast<int>(choices.size());
+    int index = g_menu.recentIndex;
+    if (index < 0 || index >= count) index = direction > 0 ? 0 : count - 1;
+    else index = (index + direction + count) % count;
+    g_menu.recentIndex = index;
+    g_menu.suggestionOffset = (index / 4) * 4;
+    g_menu.modelName = choices[static_cast<size_t>(index)];
+    g_menu.modelFieldFocused = false;
+    SetMessage("CATALOG ITEM SELECTED - PRESS ENTER OR SPAWN");
+}
+
+void MoveSuggestionPage(int direction) {
+    const auto choices = ModelChoices();
+    if (choices.empty()) return;
+    const auto current = GetModelCatalogPage(choices.size(), static_cast<size_t>(std::max(0, g_menu.suggestionOffset / 4)), 4);
+    const size_t nextPage = static_cast<size_t>(std::clamp(static_cast<int>(current.index) + direction,
+                                                           0, static_cast<int>(current.pageCount) - 1));
+    g_menu.suggestionOffset = static_cast<int>(nextPage * 4);
+    g_menu.recentIndex = -1;
+    SetMessage("CATALOG PAGE " + std::to_string(nextPage + 1) + " OF " + std::to_string(current.pageCount));
 }
 
 void ProcessMenuInput() {
@@ -535,32 +561,33 @@ void ProcessMenuInput() {
             if (g_menu.page == 1 && (event.code == 'A' || event.code == 'a') &&
                 (GetAsyncKeyState(VK_CONTROL) & 0x8000)) {
                 g_menu.modelName.clear();
+                g_menu.modelFilter.clear();
+                g_menu.suggestionOffset = 0;
                 g_menu.recentIndex = -1;
                 g_menu.modelFieldFocused = true;
                 continue;
             }
-            if (event.code == VK_ESCAPE || event.code == VK_F6) {
+            if (event.code == VK_F6) continue;  // F6 edge handling lives in RenderTick.
+            if (event.code == VK_ESCAPE) {
                 CloseMenu();
-                continue;
+                break;  // Do not execute stale queued clicks after hiding the overlay.
             }
             if (event.code == VK_RETURN) {
                 if (g_menu.page == 1) SpawnModel(g_menu.modelName);
                 continue;
             }
             if (g_menu.page == 1 && (event.code == VK_UP || event.code == VK_DOWN)) {
-                const auto recent = ModelChoices();
-                if (!recent.empty()) {
-                    if (event.code == VK_DOWN) g_menu.recentIndex = (g_menu.recentIndex + 1) % static_cast<int>(recent.size());
-                    else g_menu.recentIndex = (g_menu.recentIndex <= 0) ? static_cast<int>(recent.size()) - 1 : g_menu.recentIndex - 1;
-                    g_menu.modelName = recent[static_cast<size_t>(g_menu.recentIndex)];
-                    g_menu.modelFieldFocused = false;
-                    SetMessage("RECENT MODEL SELECTED - PRESS ENTER OR SPAWN");
-                }
+                MoveSuggestionSelection(event.code == VK_DOWN ? 1 : -1);
+                continue;
+            }
+            if (g_menu.page == 1 && (event.code == VK_PRIOR || event.code == VK_NEXT)) {
+                MoveSuggestionPage(event.code == VK_NEXT ? 1 : -1);
                 continue;
             }
             if (event.code == VK_BACK && g_menu.modelFieldFocused && !g_menu.modelName.empty()) {
                 g_menu.recentIndex = -1;
                 g_menu.modelName.pop_back();
+                g_menu.modelFilter = g_menu.modelName;
                 SetMessage("TYPE A MODEL NAME, THEN CLICK SPAWN");
             }
         } else if (event.type == ui_input::Event::Char && g_menu.modelFieldFocused) {
@@ -569,6 +596,7 @@ void ProcessMenuInput() {
                 g_menu.modelName.size() < 80) {
                 g_menu.recentIndex = -1;
                 g_menu.modelName.push_back(static_cast<char>(c));
+                g_menu.modelFilter = g_menu.modelName;
                 SetMessage("TYPE A MODEL NAME, THEN CLICK SPAWN");
             }
         } else if (event.type == ui_input::Event::MouseDown && event.code == 0) {
@@ -582,7 +610,7 @@ void ProcessMenuInput() {
             const float top = (static_cast<float>(height) - panelH) * 0.5f;
             if (x >= left + panelW - 52 && y >= top + 8 && y <= top + 48) {
                 CloseMenu();
-                continue;
+                break;  // Ignore any additional queued events after close.
             }
             if (y >= top + 62 && y <= top + 102 && x >= left + 20 && x <= left + panelW - 20) {
                 const int page = std::clamp(static_cast<int>((x - left - 20.0f) / ((panelW - 40.0f) / 4.0f)), 0, 3);
@@ -595,23 +623,28 @@ void ProcessMenuInput() {
             const float col2 = left + 34.0f + colW;
             if (g_menu.page == 1) {
                 if (Hit(x, y, left + panelW - 170, top + 104, 152, 22)) {
-                    g_catalogGeneration.fetch_add(1, std::memory_order_relaxed);
-                    SetMessage("MODEL LIST REFRESHED");
+                    g_modelCatalog.Invalidate();
+                    SetMessage("MODEL VIEW REFRESHED - CATALOG GROWS AS GAME LOADS RESOURCES");
+                } else if (Hit(x, y, left + panelW - 166, top + 178, 68, 20)) {
+                    MoveSuggestionPage(-1);
+                } else if (Hit(x, y, left + panelW - 90, top + 178, 72, 20)) {
+                    MoveSuggestionPage(1);
                 } else if (Hit(x, y, left + 18, top + 130, panelW - 36, 42)) {
                     g_menu.modelFieldFocused = true;
                     g_menu.recentIndex = -1;
                     if (g_menu.modelName == "glowstick_yellow") g_menu.modelName.clear();
-                } else if (Hit(x, y, left + 18, top + 202, panelW - 36, 24) ||
-                           Hit(x, y, left + 18, top + 230, panelW - 36, 24) ||
-                           Hit(x, y, left + 18, top + 258, panelW - 36, 24) ||
-                           Hit(x, y, left + 18, top + 286, panelW - 36, 24)) {
-                    const auto recent = ModelChoices();
-                    const int index = static_cast<int>((y - (top + 202)) / 28.0f);
-                    if (index >= 0 && index < static_cast<int>(recent.size())) {
-                        g_menu.recentIndex = index;
-                        g_menu.modelName = recent[static_cast<size_t>(index)];
+                    g_menu.modelFilter = g_menu.modelName;
+                } else if (Hit(x, y, left + 18, top + 202, panelW - 36, 108)) {
+                    const auto choices = ModelChoices();
+                    const float relativeY = y - (top + 202);
+                    const int row = static_cast<int>(relativeY / 28.0f);
+                    const float rowY = relativeY - static_cast<float>(row) * 28.0f;
+                    const size_t index = static_cast<size_t>(std::max(0, g_menu.suggestionOffset + row));
+                    if (row >= 0 && row < 4 && rowY <= 24.0f && index < choices.size()) {
+                        g_menu.recentIndex = static_cast<int>(index);
+                        g_menu.modelName = choices[index];
                         g_menu.modelFieldFocused = false;
-                        SetMessage("RECENT MODEL SELECTED - CLICK SPAWN");
+                        SetMessage("CATALOG ITEM SELECTED - CLICK SPAWN");
                     }
                 } else if (Hit(x, y, left + 18, top + 326, 210, 48)) {
                     SpawnModel(g_menu.modelName);
@@ -650,6 +683,14 @@ void DrawMenu(render::DrawList& list, float width, float height) {
     list.RectH(left, top, panelW, 5, 0xFFFFB846, 0xFFED6A36);
     list.Rect(left, top + 5, panelW, 57, 0xF0202A33);
     list.Text(left + 22, top + 17, "MEDICI  /  LOCAL MOD MENU", 22, 0xFFFFC45E);
+    const bool networkSession = g_networkSessionActive.load(std::memory_order_relaxed);
+    const char* safetyStatus = networkSession
+        ? "NETWORK SESSION ACTIVE - GAME ACTIONS LOCKED"
+        : (g_menu.gameBuildSupported
+            ? "OFFLINE ONLY - BUILD MARKER MATCHED; ACTIONS EXPERIMENTAL"
+            : "BUILD NOT VERIFIED - GAME ACTIONS LOCKED");
+    list.Text(left + 24, top + 43, safetyStatus, 10,
+              networkSession || !g_menu.gameBuildSupported ? 0xFFFF8D7A : 0xFFCFD6DA);
     list.Text(left + panelW - 42, top + 15, "X", 24, 0xFFE5E9EC);
 
     const float tabY = top + 62;
@@ -665,23 +706,35 @@ void DrawMenu(render::DrawList& list, float width, float height) {
     if (g_menu.page == 1) {
         list.Text(left + 22, top + 112, "MODEL NAME", 13, 0xFFE5B35C);
         list.Rect(left + panelW - 170, top + 104, 152, 22, 0xFF35444D);
-        list.Text(left + panelW - 158, top + 110, "REFRESH LIST", 10, 0xFFF1F3F4);
+        list.Text(left + panelW - 158, top + 110, "REFRESH VIEW", 10, 0xFFF1F3F4);
         list.Rect(left + 18, top + 130, panelW - 36, 42, g_menu.modelFieldFocused ? 0xFFB78138 : 0xFF3D4951);
         list.Rect(left + 20, top + 132, panelW - 40, 38, 0xFF0E141A);
         list.Text(left + 30, top + 142, g_menu.modelName.empty() ? "type a model name..." : g_menu.modelName, 16, 0xFFF3F4F5);
+        const auto choices = ModelChoices();
+        const auto currentPage = GetModelCatalogPage(choices.size(),
+            static_cast<size_t>(std::max(0, g_menu.suggestionOffset / 4)), 4);
+        const size_t page = currentPage.index;
+        const size_t pageCount = currentPage.pageCount;
+        g_menu.suggestionOffset = static_cast<int>(currentPage.offset);
         const std::string catalogLabel = g_modelCatalogHookInstalled
-            ? "MODEL CATALOG: " + std::to_string(ModelCatalogCount()) + " · TYPE TO FILTER / UP-DOWN TO SELECT"
-            : "CATALOG HOOK OFF · MANUAL NAME / RECENTS";
+            ? "CATALOG " + std::to_string(ModelCatalogCount()) + " | " + std::to_string(choices.size()) +
+                  " MATCHES | PAGE " + std::to_string(page + 1) + "/" + std::to_string(pageCount)
+            : "CATALOG HOOK OFF | MANUAL / RECENTS";
         list.Text(left + 22, top + 181, catalogLabel, 11, 0xFFE5B35C);
-        const auto recent = ModelChoices();
-        if (recent.empty()) list.Text(left + 30, top + 211, "No matches; custom model names can still be spawned.", 12, 0xFFCFD6DA);
-        for (size_t i = 0; i < recent.size() && i < 4; ++i) {
-            const float rowY = top + 202.0f + static_cast<float>(i) * 28.0f;
-            const bool selected = !g_menu.modelFieldFocused && recent[i] == g_menu.modelName;
+        list.Rect(left + panelW - 166, top + 178, 68, 20, page == 0 ? 0xFF263139 : 0xFF35444D);
+        list.Text(left + panelW - 158, top + 183, "< PREV", 10, page == 0 ? 0xFF899399 : 0xFFF1F3F4);
+        list.Rect(left + panelW - 90, top + 178, 72, 20, page + 1 >= pageCount ? 0xFF263139 : 0xFF35444D);
+        list.Text(left + panelW - 82, top + 183, "NEXT >", 10, page + 1 >= pageCount ? 0xFF899399 : 0xFFF1F3F4);
+        if (choices.empty()) list.Text(left + 30, top + 211, "No matches; custom model names can still be spawned.", 12, 0xFFCFD6DA);
+        for (size_t row = 0; row < 4; ++row) {
+            const size_t index = page * 4 + row;
+            if (index >= choices.size()) break;
+            const float rowY = top + 202.0f + static_cast<float>(row) * 28.0f;
+            const bool selected = !g_menu.modelFieldFocused && choices[index] == g_menu.modelName;
             list.Rect(left + 18, rowY, panelW - 36, 24, selected ? 0xFF594323 : 0xFF27333C);
-            list.Text(left + 30, rowY + 5, recent[i], 12, 0xFFD6DDE1);
+            list.Text(left + 30, rowY + 5, choices[index], 12, 0xFFD6DDE1);
         }
-        list.Text(left + 22, top + 310, "Catalog is learned from game resources; Ctrl+A replaces the filter.", 11, 0xFFCFD6DA);
+        list.Text(left + 22, top + 310, "Search vehicle/weapon/character/prop; Up/Down select, PageUp/PgDn browse.", 10, 0xFFCFD6DA);
         list.Rect(left + 18, top + 326, 210, 48, 0xFFB77A2F);
         list.Text(left + 37, top + 342, "SPAWN SELECTED", 15, 0xFFFFFFFF);
     } else if (g_menu.page == 0) {
@@ -753,6 +806,11 @@ public:
 
     void RenderTick(float) override {
         const bool f6Down = (GetAsyncKeyState(VK_F6) & 0x8000) != 0;
+        if (g_networkSessionActive.load(std::memory_order_relaxed)) {
+            if (g_menu.open) CloseMenu();
+            g_menu.previousF6Down = f6Down;
+            return;
+        }
         if (f6Down && !g_menu.previousF6Down) {
             if (g_menu.open) CloseMenu();
             else OpenMenu();
@@ -762,10 +820,9 @@ public:
     }
 
     void OnSessionStart(net::Session&) override {
-        g_networkSessionActive = true;
-        if (g_menu.open) CloseMenu();
+        g_networkSessionActive.store(true, std::memory_order_relaxed);
     }
-    void OnSessionEnd() override { g_networkSessionActive = false; }
+    void OnSessionEnd() override { g_networkSessionActive.store(false, std::memory_order_relaxed); }
     void OnPlayerLeft(net::PlayerId) override {}
     void SessionTick(float) override {}
 
