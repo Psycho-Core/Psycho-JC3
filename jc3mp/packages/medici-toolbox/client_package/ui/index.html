@@ -24,6 +24,11 @@
 
     <section class="page active" id="page-player">
       <p class="eyebrow">PLAYER OPTIONS</p>
+      <div class="card">
+        <div class="card-heading"><p class="eyebrow">YOUR SESSION STATUS</p><button class="secondary" id="refresh-status">REFRESH</button></div>
+        <p id="player-status" class="hint" aria-live="polite">Status not loaded yet. Press Refresh to read your current position and health.</p>
+        <button class="secondary" id="use-current-position">FILL TELEPORT COORDINATES</button>
+      </div>
       <div class="action-grid">
         <button class="action" id="heal"><span class="icon">+</span><span><b>RESTORE HEALTH</b><small>Set health to 100</small></span></button>
         <button class="action" id="invulnerable"><span class="icon shield">◇</span><span><b>TOGGLE INVULNERABILITY</b><small>Session-only player flag</small></span></button>
@@ -72,7 +77,8 @@
         <label>PRIMARY COLOR (RGB 0–16777215)<input id="vehicle-color" type="number" min="0" max="16777215" value="16755200"></label>
         <label class="check"><input id="nitro" type="checkbox"> ENABLE NITRO</label>
         <label class="check"><input id="turbo" type="checkbox"> ENABLE TURBO JUMP</label>
-        <div class="button-row"><button class="primary" id="tune-vehicle">APPLY</button><button class="secondary" id="repair-vehicle">REPAIR</button><button class="danger" id="destroy-vehicle">REMOVE</button></div>
+        <div class="button-row"><button class="primary" id="tune-vehicle">APPLY</button><button class="secondary" id="repair-vehicle">REPAIR</button><button class="secondary" id="respawn-vehicle">RESPAWN</button></div>
+        <div class="button-row"><button class="secondary" id="enter-vehicle">ENTER LAST VEHICLE</button><button class="secondary" id="bring-vehicle">BRING NEAR ME</button><button class="danger" id="destroy-vehicle">REMOVE</button></div>
         <label>LAND VEHICLE TOP SPEED (KM/H)<input id="vehicle-speed" type="number" min="50" max="500" step="10" value="250"></label>
         <button class="secondary" id="set-vehicle-speed">SET TOP SPEED</button>
         <p class="hint">Top-speed handling is only available for compatible vehicles; other vehicle classes may reject it.</p>

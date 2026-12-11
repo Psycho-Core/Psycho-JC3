@@ -17,15 +17,25 @@ The prototype accepts numeric model hashes. A valid number does not guarantee th
 5. Restart the server. In the server console, confirm it logs `[medici-toolbox] loaded`.
 6. Join using the JC3:MP client, open chat, type `/toolbox`, and click **CLOSE** to return to the game.
 
+## Simple instructions: how to use it
+
+1. Follow the install steps above and start your **private JC3:MP server**.
+2. Join that server with the JC3:MP client. This is not used from the normal single-player campaign menu.
+3. Open in-game chat, type `/toolbox`, and press Enter.
+4. Click a tab at the top (Player, Arsenal, Vehicles, or Objects) and use its buttons. The message at the bottom tells you whether the server accepted the request.
+5. Click **CLOSE** (the X at the top) to return to playing. Type `/toolbox` again whenever you want the menu back.
+
+For example, to spawn a car: open **Vehicles**, enter a supported vehicle model hash (a number), click **SPAWN NEAR ME**, then use the tune/repair/respawn/enter/bring-near-me/remove buttons on that last toolbox vehicle. To see your current coordinates, open **Player** and press **REFRESH**; **FILL TELEPORT COORDINATES** copies them into the teleport boxes. To teleport, replace those numbers with the destination X, Y and Z and press **SET POSITION**.
+
 ## Currently implemented
 
-- `/toolbox` opens a dark, responsive menu with Player, Arsenal, Vehicles, Objects, World, and Progression tabs.
-- Player: set health to 100, toggle the server `invulnerable` flag, set a respawn point, respawn there, set a skin/model name, and teleport to entered coordinates.
-- Arsenal: grant/equip or remove a weapon by numeric model hash, inspect the current inventory, refill ammo for carried weapons, or remove all carried weapons; ammo is capped for grants.
-- Vehicles: spawn by numeric model hash; tune color, nitro and turbo jump; repair/remove the last toolbox vehicle; set land-car top speed where the vehicle exposes car handling.
+- `/toolbox` opens a responsive menu with Player, Arsenal, Vehicles, Objects, World, and Progression tabs.
+- Player: view health, invulnerability, coordinates and current vehicle hash; set health to 100; toggle invulnerability; set a respawn point; respawn there; set a skin/model name; and teleport to entered coordinates.
+- Arsenal: grant/equip or remove a weapon by numeric model hash; inspect inventory; refill ammo for carried weapons; or remove all carried weapons.
+- Vehicles: spawn by numeric model hash; tune color, nitro and turbo jump; repair, respawn, enter, bring near the player or remove the last toolbox vehicle; set top speed where the vehicle exposes car handling.
 - Objects: spawn a GameObject by model name, apply a bounded force to the last object, with a 25-object cap per player and a cleanup action.
 - World/Progression: clearly disabled notices; no claims of working campaign unlocks or unsupported world edits.
-- Server validates input ranges and throttles requests. The menu sends requests to the server; it does not spawn entities locally.
+- Server validates input ranges and throttles requests. Actions are handled server-side, not spawned locally by the menu.
 
 ## Smoke test
 

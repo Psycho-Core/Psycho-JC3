@@ -28,6 +28,8 @@ const context = {
       Object.assign(this, { hash, position, rotation, destroyed: false });
       this.handling = { car: { topSpeedKph: 200 }, Apply: () => { this.handlingApplied = true; } };
       this.Repair = () => { this.repaired = true; };
+      this.Respawn = () => { this.respawned = true; };
+      this.SetOccupant = (seat, player) => { this.occupant = { seat, player }; };
       this.Destroy = () => { this.destroyed = true; };
       spawnedVehicles.push(this);
     }
@@ -73,6 +75,7 @@ const player = (id = 1) => ({
     return this.weapons.length < before;
   },
   Respawn() { this.respawned = true; },
+  get vehicle() { return this.currentVehicle || null; },
 });
 
 const alice = player(1);
@@ -92,6 +95,17 @@ now += 1000;
 handlers.get('toolbox/vehicle-action')(alice, 'speed', 350);
 assert.equal(spawnedVehicles[0].handling.car.topSpeedKph, 350);
 assert.equal(spawnedVehicles[0].handlingApplied, true);
+now += 1000;
+handlers.get('toolbox/vehicle-action')(alice, 'enter');
+assert.equal(spawnedVehicles[0].occupant.seat, 0);
+assert.equal(spawnedVehicles[0].occupant.player, alice);
+now += 1000;
+spawnedVehicles[0].position = { x: 0, y: 0, z: 0 };
+handlers.get('toolbox/vehicle-action')(alice, 'bring');
+assert.equal(spawnedVehicles[0].position.x, 15);
+now += 1000;
+handlers.get('toolbox/vehicle-action')(alice, 'respawn');
+assert.equal(spawnedVehicles[0].respawned, true);
 now += 1000;
 handlers.get('toolbox/vehicle-action')(alice, 'repair');
 assert.equal(spawnedVehicles[0].repaired, true);
@@ -126,6 +140,13 @@ handlers.get('toolbox/remove-all-weapons')(weaponPlayer);
 assert.equal(weaponPlayer.weapons.length, 0);
 
 const healPlayer = player(4);
+now += 1000;
+handlers.get('toolbox/get-status')(healPlayer);
+const statusMessage = outgoing.findLast(item => item.name === 'toolbox/status');
+const statusSnapshot = JSON.parse(statusMessage.args[0]);
+assert.deepEqual(statusSnapshot.position, { x: 10, y: 20, z: 30 });
+assert.equal(statusSnapshot.health, 55);
+assert.equal(statusSnapshot.invulnerable, false);
 now += 1000;
 handlers.get('toolbox/heal')(healPlayer);
 assert.equal(healPlayer.health, 100);

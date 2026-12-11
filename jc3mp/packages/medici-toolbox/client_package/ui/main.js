@@ -20,6 +20,16 @@ function validHash(hash) {
   return Number.isInteger(hash) && hash > 0 && hash <= 0xFFFFFFFF;
 }
 
+let currentPosition = null;
+function renderStatus(json) {
+  let snapshot;
+  try { snapshot = JSON.parse(json); } catch (_) { return report('STATUS RESPONSE INVALID'); }
+  const p = snapshot && snapshot.position;
+  if (!p || ![p.x, p.y, p.z].every(Number.isFinite)) return report('STATUS RESPONSE INVALID');
+  currentPosition = p;
+  byId('player-status').textContent = `Health: ${snapshot.health} · Invulnerable: ${snapshot.invulnerable ? 'yes' : 'no'} · Position: ${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)} · Vehicle hash: ${snapshot.vehicleHash ?? 'none'}`;
+}
+
 document.querySelectorAll('.tab').forEach(button => {
   button.addEventListener('click', () => {
     document.querySelectorAll('.tab').forEach(tab => tab.classList.remove('active'));
@@ -30,6 +40,14 @@ document.querySelectorAll('.tab').forEach(button => {
 });
 
 byId('close').addEventListener('click', () => jcmp.CallEvent('toolbox/close'));
+byId('refresh-status').addEventListener('click', () => request('toolbox/get-status'));
+byId('use-current-position').addEventListener('click', () => {
+  if (!currentPosition) return report('REFRESH STATUS FIRST');
+  byId('x').value = currentPosition.x;
+  byId('y').value = currentPosition.y;
+  byId('z').value = currentPosition.z;
+  report('CURRENT POSITION FILLED INTO TELEPORT FIELDS');
+});
 byId('heal').addEventListener('click', () => request('toolbox/heal'));
 byId('invulnerable').addEventListener('click', () => request('toolbox/toggle-invulnerable'));
 byId('respawn').addEventListener('click', () => request('toolbox/respawn'));
@@ -95,6 +113,9 @@ byId('tune-vehicle').addEventListener('click', () => {
   request('toolbox/vehicle-action', 'tune', color, byId('nitro').checked, byId('turbo').checked);
 });
 byId('repair-vehicle').addEventListener('click', () => request('toolbox/vehicle-action', 'repair'));
+byId('respawn-vehicle').addEventListener('click', () => request('toolbox/vehicle-action', 'respawn'));
+byId('enter-vehicle').addEventListener('click', () => request('toolbox/vehicle-action', 'enter'));
+byId('bring-vehicle').addEventListener('click', () => request('toolbox/vehicle-action', 'bring'));
 byId('destroy-vehicle').addEventListener('click', () => request('toolbox/vehicle-action', 'destroy'));
 byId('set-vehicle-speed').addEventListener('click', () => {
   const speed = numberFrom('vehicle-speed');
@@ -116,3 +137,4 @@ byId('teleport').addEventListener('click', () => {
 
 jcmp.events.Add('toolbox/result', message => report(message));
 jcmp.events.Add('toolbox/inventory', inventoryJson => renderInventory(inventoryJson));
+jcmp.events.Add('toolbox/status', statusJson => renderStatus(statusJson));

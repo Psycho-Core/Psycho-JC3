@@ -74,6 +74,19 @@ jcmp.network.AddHandler('toolbox/vehicle-action', (player, action, primaryColor,
       lastVehicleByPlayer.delete(player.networkId);
       return reply(player, 'Last toolbox vehicle removed.');
     }
+    if (action === 'respawn') {
+      vehicle.Respawn();
+      return reply(player, 'Last toolbox vehicle respawned at its original spawn point.');
+    }
+    if (action === 'enter') {
+      vehicle.SetOccupant(0, player);
+      return reply(player, 'Entering the last toolbox vehicle.');
+    }
+    if (action === 'bring') {
+      const p = player.position;
+      vehicle.position = new Vector3f(p.x + 5, p.y, p.z);
+      return reply(player, 'Last toolbox vehicle moved beside you.');
+    }
     if (action === 'speed') {
       if (!Number.isInteger(primaryColor) || primaryColor < 50 || primaryColor > 500) {
         return reply(player, 'Top speed must be a whole number from 50 to 500 km/h.');
@@ -172,6 +185,25 @@ jcmp.network.AddHandler('toolbox/remove-all-weapons', player => {
   } catch (error) {
     print('[medici-toolbox] remove-all failed: ' + String(error));
     reply(player, 'Could not clear weapons on this server build.');
+  }
+});
+
+jcmp.network.AddHandler('toolbox/get-status', player => {
+  if (!allowed(player)) return;
+  try {
+    const p = player.position;
+    const vehicle = player.vehicle;
+    const snapshot = {
+      health: player.health,
+      invulnerable: player.invulnerable,
+      position: { x: p.x, y: p.y, z: p.z },
+      vehicleHash: vehicle ? vehicle.modelHash : null,
+    };
+    jcmp.network.Invoke(player, 'toolbox/status', JSON.stringify(snapshot));
+    reply(player, 'Player status refreshed.');
+  } catch (error) {
+    print('[medici-toolbox] status read failed: ' + String(error));
+    reply(player, 'Could not read status on this server build.');
   }
 });
 
