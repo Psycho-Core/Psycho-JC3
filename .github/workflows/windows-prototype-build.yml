@@ -3,11 +3,22 @@ name: Windows prototype build
 on:
   push:
     branches:
-      - "arena/90cc1329-psycho-jc3"
+      - "arena/**"
   pull_request:
   workflow_dispatch:
 
 jobs:
+  model-catalog-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Compile and run model catalog regression test
+        run: |
+          c++ -std=c++20 -Wall -Wextra -Wpedantic -Werror -pthread tests/model_catalog.test.cpp -o /tmp/model-catalog-test
+          /tmp/model-catalog-test
+
   build:
     runs-on: windows-2022
     steps:
