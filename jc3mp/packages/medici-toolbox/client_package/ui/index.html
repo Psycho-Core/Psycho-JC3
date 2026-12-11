@@ -28,6 +28,7 @@
         <button class="action" id="heal"><span class="icon">+</span><span><b>RESTORE HEALTH</b><small>Set health to 100</small></span></button>
         <button class="action" id="invulnerable"><span class="icon shield">◇</span><span><b>TOGGLE INVULNERABILITY</b><small>Session-only player flag</small></span></button>
         <button class="action" id="respawn"><span class="icon">↻</span><span><b>RESPAWN</b><small>Return to your respawn point</small></span></button>
+        <button class="action" id="set-respawn"><span class="icon">⌖</span><span><b>SET RESPAWN POINT</b><small>Save this location for respawn</small></span></button>
       </div>
       <div class="card">
         <p class="eyebrow">CHANGE CHARACTER SKIN</p>
@@ -47,8 +48,14 @@
       <div class="card">
         <label>WEAPON MODEL HASH<input id="weapon-hash" inputmode="numeric" placeholder="e.g. 2307691279"></label>
         <label>AMMO<input id="ammo" type="number" min="1" max="9999" value="120"></label>
+        <div class="preset-row"><button class="preset" data-preset="weapon-hash" data-value="2307691279">USE DOCUMENTED SAMPLE HASH</button></div>
         <div class="button-row"><button class="primary" id="give-weapon">GIVE &amp; EQUIP</button><button class="secondary" id="remove-weapon">REMOVE WEAPON</button></div>
         <p class="hint">Use a valid model hash supported by your game/DLC. Unknown hashes may be ignored.</p>
+      </div>
+      <div class="card">
+        <div class="card-heading"><p class="eyebrow">CURRENT LOADOUT</p><button class="secondary" id="refresh-inventory">REFRESH</button></div>
+        <div id="inventory-list" class="inventory-list"><p class="hint">Press Refresh to read the server-side inventory.</p></div>
+        <div class="button-row"><button class="primary" id="refill-weapons">REFILL ALL AMMO</button><button class="danger" id="remove-all-weapons">REMOVE ALL WEAPONS</button></div>
       </div>
     </section>
 
@@ -56,6 +63,7 @@
       <p class="eyebrow">VEHICLE DROP</p>
       <div class="card">
         <label>VEHICLE MODEL HASH<input id="vehicle-hash" inputmode="numeric" placeholder="e.g. 28454791"></label>
+        <div class="preset-row"><button class="preset" data-preset="vehicle-hash" data-value="28454791">USE DOCUMENTED SAMPLE HASH</button></div>
         <button class="primary" id="spawn-vehicle">SPAWN NEAR ME</button>
         <p class="hint">Use a supported numeric model hash. The server remembers only your most recently spawned toolbox vehicle for tune/repair/remove actions.</p>
       </div>
@@ -65,6 +73,9 @@
         <label class="check"><input id="nitro" type="checkbox"> ENABLE NITRO</label>
         <label class="check"><input id="turbo" type="checkbox"> ENABLE TURBO JUMP</label>
         <div class="button-row"><button class="primary" id="tune-vehicle">APPLY</button><button class="secondary" id="repair-vehicle">REPAIR</button><button class="danger" id="destroy-vehicle">REMOVE</button></div>
+        <label>LAND VEHICLE TOP SPEED (KM/H)<input id="vehicle-speed" type="number" min="50" max="500" step="10" value="250"></label>
+        <button class="secondary" id="set-vehicle-speed">SET TOP SPEED</button>
+        <p class="hint">Top-speed handling is only available for compatible vehicles; other vehicle classes may reject it.</p>
       </div>
     </section>
 
@@ -74,6 +85,13 @@
         <label>OBJECT MODEL NAME<input id="object-model" maxlength="80" placeholder="e.g. glowstick_yellow"></label>
         <button class="primary" id="spawn-object">SPAWN OBJECT NEAR ME</button>
         <p class="hint">Uses the JC3:MP GameObject API. Names must match the game's spawn/model catalog. The server tracks up to 25 objects created by this menu.</p>
+      </div>
+      <div class="card">
+        <p class="eyebrow">APPLY FORCE TO LAST OBJECT</p>
+        <div class="fields three"><label>X<input id="force-x" type="number" value="0" step="10"></label><label>Y<input id="force-y" type="number" value="100" step="10"></label><label>Z<input id="force-z" type="number" value="0" step="10"></label></div>
+        <label>DURATION (SECONDS)<input id="force-dt" type="number" min="0" max="2" step="0.1" value="0.5"></label>
+        <button class="primary" id="apply-force">APPLY FORCE</button>
+        <p class="hint">Experimental physics action; keep force values small to reduce unexpected launches.</p>
       </div>
       <button class="danger wide" id="clear-objects">REMOVE MY TOOLBOX OBJECTS</button>
     </section>

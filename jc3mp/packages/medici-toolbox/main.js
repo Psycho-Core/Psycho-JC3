@@ -74,6 +74,15 @@ jcmp.network.AddHandler('toolbox/vehicle-action', (player, action, primaryColor,
       lastVehicleByPlayer.delete(player.networkId);
       return reply(player, 'Last toolbox vehicle removed.');
     }
+    if (action === 'speed') {
+      if (!Number.isInteger(primaryColor) || primaryColor < 50 || primaryColor > 500) {
+        return reply(player, 'Top speed must be a whole number from 50 to 500 km/h.');
+      }
+      if (!vehicle.handling || !vehicle.handling.car) return reply(player, 'This vehicle does not expose car handling.');
+      vehicle.handling.car.topSpeedKph = primaryColor;
+      vehicle.handling.Apply();
+      return reply(player, 'Top speed applied to the last toolbox vehicle.');
+    }
     if (action !== 'tune') return reply(player, 'Unknown vehicle action.');
     if (!Number.isInteger(primaryColor) || primaryColor < 0 || primaryColor > 0xFFFFFF) {
       return reply(player, 'Color must be a 24-bit RGB integer.');
@@ -118,6 +127,54 @@ jcmp.network.AddHandler('toolbox/remove-weapon', (player, modelHash) => {
   }
 });
 
+jcmp.network.AddHandler('toolbox/get-inventory', player => {
+  if (!allowed(player)) return;
+  try {
+    const weapons = Array.isArray(player.weapons) ? player.weapons : [];
+    const snapshot = weapons.slice(0, 32).map(weapon => ({
+      hash: weapon.modelHash,
+      magazineAmmo: weapon.magazineAmmo,
+      reserveAmmo: weapon.reserveAmmo,
+      slot: weapon.slotIndex,
+    }));
+    jcmp.network.Invoke(player, 'toolbox/inventory', JSON.stringify(snapshot));
+    reply(player, 'Inventory refreshed.');
+  } catch (error) {
+    print('[medici-toolbox] inventory read failed: ' + String(error));
+    reply(player, 'Could not read inventory on this server build.');
+  }
+});
+
+jcmp.network.AddHandler('toolbox/refill-weapons', player => {
+  if (!allowed(player)) return;
+  try {
+    const weapons = Array.isArray(player.weapons) ? player.weapons.slice(0, 32) : [];
+    let count = 0;
+    for (const weapon of weapons) {
+      weapon.magazineAmmo = 999;
+      weapon.reserveAmmo = 9999;
+      count += 1;
+    }
+    reply(player, 'Refilled ammo for ' + count + ' weapon(s).');
+  } catch (error) {
+    print('[medici-toolbox] ammo refill failed: ' + String(error));
+    reply(player, 'Ammo refill failed on this server build.');
+  }
+});
+
+jcmp.network.AddHandler('toolbox/remove-all-weapons', player => {
+  if (!allowed(player)) return;
+  try {
+    const hashes = Array.isArray(player.weapons) ? player.weapons.slice(0, 32).map(weapon => weapon.modelHash) : [];
+    let count = 0;
+    for (const hash of hashes) if (validHash(hash) && player.RemoveWeapon(hash)) count += 1;
+    reply(player, 'Removed ' + count + ' weapon(s).');
+  } catch (error) {
+    print('[medici-toolbox] remove-all failed: ' + String(error));
+    reply(player, 'Could not clear weapons on this server build.');
+  }
+});
+
 jcmp.network.AddHandler('toolbox/heal', player => {
   if (!allowed(player)) return;
   try {
@@ -137,6 +194,18 @@ jcmp.network.AddHandler('toolbox/toggle-invulnerable', player => {
   } catch (error) {
     print('[medici-toolbox] invulnerability toggle failed: ' + String(error));
     reply(player, 'Could not toggle invulnerability on this server build.');
+  }
+});
+
+jcmp.network.AddHandler('toolbox/set-respawn', player => {
+  if (!allowed(player)) return;
+  try {
+    const p = player.position;
+    player.respawnPosition = new Vector3f(p.x, p.y, p.z);
+    reply(player, 'Respawn point set to your current position.');
+  } catch (error) {
+    print('[medici-toolbox] set respawn point failed: ' + String(error));
+    reply(player, 'Could not set the respawn point on this server build.');
   }
 });
 
@@ -196,6 +265,26 @@ jcmp.network.AddHandler('toolbox/spawn-object', (player, model) => {
   } catch (error) {
     print('[medici-toolbox] object spawn failed: ' + String(error));
     reply(player, 'Object spawn failed. Check the model name and server log.');
+  }
+});
+
+jcmp.network.AddHandler('toolbox/force-last-object', (player, x, y, z, dt) => {
+  if (!allowed(player)) return;
+  const objects = objectsByPlayer.get(player.networkId) || [];
+  const object = objects.length ? objects[objects.length - 1] : null;
+  if (!object) return reply(player, 'Spawn a toolbox object first.');
+  if (![x, y, z].every(value => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 2500)) {
+    return reply(player, 'Force vector values must be between -2500 and 2500.');
+  }
+  if (typeof dt !== 'number' || !Number.isFinite(dt) || dt < 0 || dt > 2) {
+    return reply(player, 'Force duration must be from 0 to 2 seconds.');
+  }
+  try {
+    object.ApplyForce(new Vector3f(x, y, z), dt);
+    reply(player, 'Force applied to your last toolbox object.');
+  } catch (error) {
+    print('[medici-toolbox] object force failed: ' + String(error));
+    reply(player, 'Could not apply force to this object on this server build.');
   }
 });
 

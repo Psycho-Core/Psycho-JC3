@@ -26,6 +26,7 @@ const context = {
   Vehicle: class Vehicle {
     constructor(hash, position, rotation) {
       Object.assign(this, { hash, position, rotation, destroyed: false });
+      this.handling = { car: { topSpeedKph: 200 }, Apply: () => { this.handlingApplied = true; } };
       this.Repair = () => { this.repaired = true; };
       this.Destroy = () => { this.destroyed = true; };
       spawnedVehicles.push(this);
@@ -35,6 +36,7 @@ const context = {
     constructor(model, position, rotation) {
       Object.assign(this, { model, position, rotation, destroyed: false });
       this.Destroy = () => { this.destroyed = true; };
+      this.ApplyForce = (direction, dt) => { this.force = { direction, dt }; };
       spawnedObjects.push(this);
     }
   },
@@ -58,8 +60,18 @@ const player = (id = 1) => ({
   rotation: { x: 0, y: 0, z: 0 },
   health: 55,
   invulnerable: false,
-  GiveWeapon(hash, ammo, equip) { this.weapon = { hash, ammo, equip }; },
-  RemoveWeapon(hash) { this.removedHash = hash; return true; },
+  respawnPosition: { x: 0, y: 0, z: 0 },
+  weapons: [],
+  GiveWeapon(hash, ammo, equip) {
+    this.weapon = { hash, ammo, equip };
+    this.weapons.push({ modelHash: hash, magazineAmmo: 30, reserveAmmo: ammo, slotIndex: 1 });
+  },
+  RemoveWeapon(hash) {
+    this.removedHash = hash;
+    const before = this.weapons.length;
+    this.weapons = this.weapons.filter(item => item.modelHash !== hash);
+    return this.weapons.length < before;
+  },
   Respawn() { this.respawned = true; },
 });
 
@@ -76,6 +88,10 @@ handlers.get('toolbox/vehicle-action')(alice, 'tune', 0x123456, true, false);
 assert.equal(spawnedVehicles[0].primaryColor, 0x123456);
 assert.equal(spawnedVehicles[0].nitroEnabled, true);
 assert.equal(spawnedVehicles[0].turboJumpEnabled, false);
+now += 1000;
+handlers.get('toolbox/vehicle-action')(alice, 'speed', 350);
+assert.equal(spawnedVehicles[0].handling.car.topSpeedKph, 350);
+assert.equal(spawnedVehicles[0].handlingApplied, true);
 now += 1000;
 handlers.get('toolbox/vehicle-action')(alice, 'repair');
 assert.equal(spawnedVehicles[0].repaired, true);
@@ -94,8 +110,20 @@ now += 1000;
 handlers.get('toolbox/give-weapon')(weaponPlayer, 2307691279, 120);
 assert.deepEqual(weaponPlayer.weapon, { hash: 2307691279, ammo: 120, equip: true });
 now += 1000;
+handlers.get('toolbox/get-inventory')(weaponPlayer);
+const inventoryMessage = outgoing.findLast(item => item.name === 'toolbox/inventory');
+assert.equal(JSON.parse(inventoryMessage.args[0])[0].hash, 2307691279);
+now += 1000;
+handlers.get('toolbox/refill-weapons')(weaponPlayer);
+assert.equal(weaponPlayer.weapons[0].magazineAmmo, 999);
+assert.equal(weaponPlayer.weapons[0].reserveAmmo, 9999);
+now += 1000;
 handlers.get('toolbox/remove-weapon')(weaponPlayer, 2307691279);
 assert.equal(weaponPlayer.removedHash, 2307691279);
+weaponPlayer.GiveWeapon(12345, 60, true);
+now += 1000;
+handlers.get('toolbox/remove-all-weapons')(weaponPlayer);
+assert.equal(weaponPlayer.weapons.length, 0);
 
 const healPlayer = player(4);
 now += 1000;
@@ -109,6 +137,9 @@ assert.equal(invulnerablePlayer.invulnerable, true);
 now += 1000;
 handlers.get('toolbox/respawn')(invulnerablePlayer);
 assert.equal(invulnerablePlayer.respawned, true);
+now += 1000;
+handlers.get('toolbox/set-respawn')(invulnerablePlayer);
+assert.equal(invulnerablePlayer.respawnPosition.x, 10);
 now += 1000;
 handlers.get('toolbox/set-skin')(invulnerablePlayer, 'rebel_skin_01');
 assert.equal(invulnerablePlayer.skin, 'rebel_skin_01');
@@ -130,6 +161,10 @@ now += 1000;
 handlers.get('toolbox/spawn-object')(objectPlayer, 'glowstick_yellow');
 assert.equal(spawnedObjects.length, 1);
 assert.equal(spawnedObjects[0].model, 'glowstick_yellow');
+now += 1000;
+handlers.get('toolbox/force-last-object')(objectPlayer, 1, 2, 3, 0.5);
+assert.equal(spawnedObjects[0].force.direction.y, 2);
+assert.equal(spawnedObjects[0].force.dt, 0.5);
 now += 1000;
 handlers.get('toolbox/clear-objects')(objectPlayer);
 assert.equal(spawnedObjects[0].destroyed, true);

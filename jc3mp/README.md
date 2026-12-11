@@ -1,6 +1,6 @@
 # Medici Toolbox (JC3:MP package prototype)
 
-A custom in-game WebUI toolbox for a **private JC3:MP freeroam server**. Open it with `/toolbox` in chat. It currently requests vehicle spawn, weapon grant, health restore, invulnerability toggle, and teleport through server-authoritative handlers.
+A custom in-game WebUI toolbox for a **private JC3:MP freeroam server**. Open it with `/toolbox` in chat. The menu sends supported actions to validated server-side handlers; it is not a campaign cheat menu.
 
 ## Important boundary
 
@@ -19,17 +19,17 @@ The prototype accepts numeric model hashes. A valid number does not guarantee th
 
 ## Currently implemented
 
-- `/toolbox` opens a dark, responsive menu with Player, Arsenal, Vehicles, World, and Progression tabs.
-- Player: set health to 100, toggle the server `invulnerable` flag, respawn at the configured respawn point, set a skin/model name, and teleport to entered coordinates.
-- Arsenal: grant/equip or remove a weapon by numeric model hash; ammo is capped.
-- Vehicles: spawn by numeric model hash; tune color, nitro and turbo jump; repair or remove the last vehicle spawned through this menu.
-- Objects: spawn a GameObject by model name, with a 25-object cap per player and a cleanup action.
+- `/toolbox` opens a dark, responsive menu with Player, Arsenal, Vehicles, Objects, World, and Progression tabs.
+- Player: set health to 100, toggle the server `invulnerable` flag, set a respawn point, respawn there, set a skin/model name, and teleport to entered coordinates.
+- Arsenal: grant/equip or remove a weapon by numeric model hash, inspect the current inventory, refill ammo for carried weapons, or remove all carried weapons; ammo is capped for grants.
+- Vehicles: spawn by numeric model hash; tune color, nitro and turbo jump; repair/remove the last toolbox vehicle; set land-car top speed where the vehicle exposes car handling.
+- Objects: spawn a GameObject by model name, apply a bounded force to the last object, with a 25-object cap per player and a cleanup action.
 - World/Progression: clearly disabled notices; no claims of working campaign unlocks or unsupported world edits.
 - Server validates input ranges and throttles requests. The menu sends requests to the server; it does not spawn entities locally.
 
 ## Smoke test
 
-From the repository root, run `node jc3mp/tests/toolbox-smoke.test.cjs`. The test stubs the JC3:MP runtime and checks command registration, server-side request validation, spawn/give/health/invulnerability/teleport calls, and rate limiting. It does not replace an in-game test.
+From the repository root, run `node jc3mp/tests/toolbox-smoke.test.cjs`. The test stubs the JC3:MP runtime and checks command registration, request validation, weapon inventory/ammo actions, vehicle/object actions, player actions, and rate limiting. It does not replace an in-game test.
 
 ## Limitations / testing status
 

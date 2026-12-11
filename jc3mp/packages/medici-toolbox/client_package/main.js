@@ -19,6 +19,10 @@ jcmp.network.AddHandler('toolbox/result', message => {
   toolbox.CallEvent('toolbox/result', String(message));
 });
 
+jcmp.network.AddHandler('toolbox/inventory', inventoryJson => {
+  toolbox.CallEvent('toolbox/inventory', String(inventoryJson));
+});
+
 toolbox.AddEvent('toolbox/close', () => {
   toolbox.hidden = true;
   toolbox.captureMouseInput = false;
