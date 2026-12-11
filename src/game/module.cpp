@@ -5,6 +5,7 @@
 #include "mc/game_module.h"
 
 #include "core/log.h"
+#include "core/config.h"
 #include "dll/ui_input.h"
 
 #include <Windows.h>
@@ -36,6 +37,8 @@ constexpr uintptr_t kModelLookupCallRva = 0xEBFBD7ull;
 constexpr uint32_t kModelNamePropertyHash = 0xF71C2A21u;
 constexpr uint32_t kExpectedBuildMarker = 0x6c617641u;
 constexpr uint32_t kSpawnFlags = 0x2013Cu;
+constexpr size_t kMaxSpawnedObjectsPerRun = 50;
+constexpr uint64_t kSpawnCooldownMs = 500;
 
 struct Vec3 {
     float x, y, z;
@@ -125,8 +128,12 @@ std::mutex g_catalogMutex;
 std::set<std::string> g_modelCatalog;
 std::atomic<uint64_t> g_catalogGeneration{0};
 std::atomic<uint64_t> g_recentGeneration{0};
+std::atomic<size_t> g_spawnedObjectCount{0};
+std::atomic<size_t> g_pendingSpawnRequests{0};
+uint64_t g_lastSpawnTick = 0;
 PropertyLookup g_originalPropertyLookup = nullptr;
 void* g_catalogRelay = nullptr;
+bool g_modelCatalogHookInstalled = false;
 
 void SetMessage(std::string message) {
     std::lock_guard<std::mutex> lock(g_messageMutex);
@@ -190,6 +197,42 @@ void RememberModel(const std::string& model) {
     g_recentModels.insert(g_recentModels.begin(), model);
     if (g_recentModels.size() > 4) g_recentModels.resize(4);
     g_recentGeneration.fetch_add(1, std::memory_order_relaxed);
+}
+
+bool SafeModelName(const std::string& name);
+
+void LoadRecentModels() {
+    const std::string saved = core::Config::Get().GetFileString("menu_recent_models");
+    std::vector<std::string> models;
+    size_t start = 0;
+    while (start < saved.size()) {
+        const size_t end = saved.find(',', start);
+        const std::string model = saved.substr(start, end == std::string::npos ? end : end - start);
+        if (SafeModelName(model)) models.push_back(model);
+        if (end == std::string::npos) break;
+        start = end + 1;
+    }
+    for (auto it = models.rbegin(); it != models.rend(); ++it) RememberModel(*it);
+}
+
+void SaveRecentModels() {
+    std::vector<std::string> models;
+    {
+        std::lock_guard<std::mutex> lock(g_recentMutex);
+        models = g_recentModels;
+    }
+    std::string value;
+    for (const auto& model : models) {
+        if (!value.empty()) value.push_back(',');
+        value += model;
+    }
+    if (!core::Config::Get().Set("menu_recent_models", value))
+        MC_LOG_WARN("JC3 local menu: unable to save model history");
+}
+
+size_t ModelCatalogCount() {
+    std::lock_guard<std::mutex> lock(g_catalogMutex);
+    return g_modelCatalog.size();
 }
 
 uintptr_t GameAddress(uintptr_t rva) {
@@ -299,12 +342,15 @@ bool LocalPlayerReady() {
 }
 
 void SpawnFinished(const SpawnedObjects& objects, void* userData) {
+    g_pendingSpawnRequests.fetch_sub(1, std::memory_order_relaxed);
     std::unique_ptr<SpawnRequest> request(static_cast<SpawnRequest*>(userData));
     if (!request) return;
     if (objects.empty()) {
         SetMessage("NO MATCH FOUND - CHECK THE MODEL NAME");
     } else {
+        g_spawnedObjectCount.fetch_add(objects.size(), std::memory_order_relaxed);
         RememberModel(request->model);
+        SaveRecentModels();
         SetMessage("SPAWNED " + request->model);
     }
 }
@@ -354,12 +400,25 @@ bool SpawnModel(const std::string& modelName) {
         return false;
     }
 
+    const uint64_t now = GetTickCount64();
+    if (now - g_lastSpawnTick < kSpawnCooldownMs) {
+        SetMessage("WAIT A MOMENT BEFORE SPAWNING AGAIN");
+        return false;
+    }
+    if (g_spawnedObjectCount.load(std::memory_order_relaxed) +
+            g_pendingSpawnRequests.load(std::memory_order_relaxed) >= kMaxSpawnedObjectsPerRun) {
+        SetMessage("LOCAL SPAWN SAFETY LIMIT REACHED (50 OBJECTS)");
+        return false;
+    }
+    g_lastSpawnTick = now;
     auto spawn = reinterpret_cast<SpawnFunction>(functionAddress);
     g_menu.recentIndex = -1;
     auto* request = new SpawnRequest{modelName};
+    g_pendingSpawnRequests.fetch_add(1, std::memory_order_relaxed);
     try {
         spawn(spawnSystem, modelName.c_str(), transform, kSpawnFlags, &SpawnFinished, request);
     } catch (...) {
+        g_pendingSpawnRequests.fetch_sub(1, std::memory_order_relaxed);
         delete request;
         SetMessage("SPAWN FAILED - TRY A DIFFERENT MODEL NAME");
         return false;
@@ -610,7 +669,10 @@ void DrawMenu(render::DrawList& list, float width, float height) {
         list.Rect(left + 18, top + 130, panelW - 36, 42, g_menu.modelFieldFocused ? 0xFFB78138 : 0xFF3D4951);
         list.Rect(left + 20, top + 132, panelW - 40, 38, 0xFF0E141A);
         list.Text(left + 30, top + 142, g_menu.modelName.empty() ? "type a model name..." : g_menu.modelName, 16, 0xFFF3F4F5);
-        list.Text(left + 22, top + 181, "MODEL CATALOG / RECENTS  ·  TYPE TO FILTER, UP/DOWN TO SELECT", 11, 0xFFE5B35C);
+        const std::string catalogLabel = g_modelCatalogHookInstalled
+            ? "MODEL CATALOG: " + std::to_string(ModelCatalogCount()) + " · TYPE TO FILTER / UP-DOWN TO SELECT"
+            : "CATALOG HOOK OFF · MANUAL NAME / RECENTS";
+        list.Text(left + 22, top + 181, catalogLabel, 11, 0xFFE5B35C);
         const auto recent = ModelChoices();
         if (recent.empty()) list.Text(left + 30, top + 211, "No matches; custom model names can still be spawned.", 12, 0xFFCFD6DA);
         for (size_t i = 0; i < recent.size() && i < 4; ++i) {
@@ -673,11 +735,13 @@ void DrawMenu(render::DrawList& list, float width, float height) {
 class MediciModule final : public GameModule {
 public:
     void Init(const std::wstring&, const std::string&) override {
+        LoadRecentModels();
         const uintptr_t marker = GameAddress(kBuildMarkerRva);
         if (marker && *reinterpret_cast<const uint32_t*>(marker) == kExpectedBuildMarker) {
             g_menu.gameBuildSupported = true;
             MC_LOG_INFO("JC3 local menu: build marker matched; named model spawning enabled");
-            if (InstallModelCatalogHook())
+            g_modelCatalogHookInstalled = InstallModelCatalogHook();
+            if (g_modelCatalogHookInstalled)
                 MC_LOG_INFO("JC3 local menu: model catalog hook installed");
             else
                 MC_LOG_WARN("JC3 local menu: catalog hook unavailable; manual model names remain enabled");
