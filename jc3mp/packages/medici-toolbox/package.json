@@ -1,0 +1,5 @@
+{
+  "name": "medici-toolbox",
+  "main": "main.js",
+  "jcmp_dependencies": ["chat"]
+}

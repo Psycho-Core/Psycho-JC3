@@ -22,12 +22,15 @@ The large unknown is game-specific integration: stable, version-specific ways to
 
 ## Current engineering progress
 
+- **Target executable fingerprint supplied by the user (2026-12-11):** file size `51,083,264` bytes, CRC32 `182012F5`, SHA-256 `A53C2D6B2837F45D97244FC096E68F27BA9036E0582A0D9AADA2E2F222DAC293`. Windows file/product version metadata was unavailable. The local installation path is intentionally not recorded. Treat this as one observed build fingerprint; verify it against both PCs before enabling any game-specific hooks.
 - Confirmed a reusable host-authoritative co-op core exists, but it requires a JC3-specific game layer; no JC3 campaign adapter is included.
 - Confirmed the JC3 native-mod source base is version-sensitive and not itself a network co-op system.
 - Reviewed the user-provided [Steam JC3:MP listing](https://store.steampowered.com/app/619910/Just_Cause_3_Multiplayer_Mod/) and [sbayandin's GitHub repository](https://github.com/sbayandin/Just-Cause-3-Multiplayer-Mod). The latter describes itself as plugins for JC3:MP and contains old plugins; neither source provides the current `JustCause3.exe` build fingerprint or a campaign co-op patch. The Steam listing is for the separate multiplayer client, not the base game executable.
 - Added `tools/inspect-jc3-build.ps1`, a read-only local diagnostic that reports the installed executable's version, CRC32, and SHA-256, plus the root `inspect-jc3-build.bat` convenience launcher. It does not edit game files or upload results. It searches Steam's registered libraries (including a D: library); an exact path can also be passed directly. That fingerprint still has to come from a locally installed copy of the base game.
+- Added `jc3mp/packages/medici-toolbox`, a Node-smoke-tested menu prototype for a private JC3:MP server (vehicle spawn/tune/top-speed/repair/remove, weapon grant/remove/inventory/refill, health, invulnerability, respawn point/respawn, skin, teleport, object spawn/force/cleanup). It is separate from campaign mode and does not unlock campaign progression.
+- Added the JustAddMP core as `external/core` and a JC3-specific launcher descriptor pinned to the supplied CRC32 `182012F5`. `src/game/module.cpp` is deliberately inert and logs that game sync is not implemented. Build instructions are in `docs/PROTOTYPE-BUILD.md`.
 
-**Not yet implemented:** game injection, a JC3 co-op DLL/connector, live player replication, or a custom in-game menu. Those need to be developed and tested against the exact executable on Windows.
+**Not yet implemented or tested:** Windows build output, a verified in-game hook, remote Rico/player representation, campaign session player/world replication, and campaign-integrated item/unlock menu. A core transport handshake alone is not playable co-op.
 
 ## Milestones and acceptance tests
 
