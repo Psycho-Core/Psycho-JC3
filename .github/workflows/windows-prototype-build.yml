@@ -1,0 +1,32 @@
+name: Windows prototype build
+
+on:
+  push:
+    branches:
+      - "arena/90cc1329-psycho-jc3"
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - name: Check out source and pinned core
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build launcher and native menu
+        shell: cmd
+        run: build.cmd
+
+      - name: Upload test binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: medici-jc3-windows-test-build
+          path: |
+            out/MediciCoop.exe
+            out/medicicoop.dll
+            out/medicicoop_proxy.dll
+          if-no-files-found: error
+          retention-days: 7
