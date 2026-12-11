@@ -1,10 +1,10 @@
-# Build the JC3 connector prototype (Windows)
+# Build the JC3 vanilla menu and connector prototypes (Windows)
 
 This repository now contains a **transport/launcher scaffold** for the host-and-join campaign project. It pins the supplied executable CRC32 (`182012F5`) in `src/game/game_info.cpp` and uses the game-agnostic [JustAddMP core](https://github.com/JustAddMP/core) submodule for Steam/IP sessions, launcher, injection, and generic session UI.
 
 ## Important: prototype boundaries
 
-The JC3 game module is deliberately inert. It does not spawn another Rico, synchronize vehicles/AI/missions/destruction, or alter campaign progression. A successful host/join handshake would verify the connector layer only; it would **not** mean campaign co-op is playable. Do not use this build for valuable saves. The separate `jc3mp/packages/medici-toolbox` menu prototype is for JC3:MP servers, not this campaign connector.
+The campaign co-op game module remains inert: it does not create a second Rico or synchronize vehicles/AI/missions/destruction. Separately, the native DLL now draws a clickable **local F6 mod-menu overlay** in vanilla single-player. The vanilla menu now exposes experimental, build-guarded model spawning, selected player event toggles (invulnerability and ammo), and world time/time-scale presets. The Spawn tab includes an experimental searchable catalog learned from game resources and a recent-model list; the catalog may be incomplete, so manual model names remain available. Permanent campaign unlocks and save editing are not implemented. The spawn call is adapted from the MIT-licensed [JC3 Console Thingy](https://github.com/aaronkirkham/jc3-console-thingy), whose v1.1 release says it supports the Steam build from 17 December 2025. This workspace cannot run the game, so the overlay and spawn call still need an in-game check. Back up saves and test offline. The separate `jc3mp/packages/medici-toolbox` is for JC3:MP servers, not vanilla campaign.
 
 The launcher is fail-closed: it only starts the exact executable fingerprint currently listed in `src/game/game_info.cpp`. If your father's CRC differs, do not weaken/remove the check; compare/update the compatibility record only after verifying the second binary and its game hooks.
 
@@ -40,4 +40,6 @@ out\MediciCoop.exe --host
 out\MediciCoop.exe --join <host-ip[:port]>
 ```
 
-Use only with another copy of this exact mod build. The session transport is not yet connected to JC3 gameplay state; both players should leave the session if any error occurs. Do not install the optional `version.dll` proxy into the game folder for this prototype.
+Use `out\MediciCoop.exe` **without host/join arguments** to start the game locally with the native menu. Once in the world, press **F6** to open or close it. In **SPAWN**, click **REFRESH LIST** after entering the world, type a few letters to filter the models, click a result, then click **SPAWN SELECTED**. If the list has no match, you can type a supported model name (letters, numbers, `_` or `-`) yourself. The included `glowstick_yellow` sample can be tried first; successful spawns appear in the recent-model list for quick reuse, and that small history is saved between launches. A cooldown and 50-object per-run cap reduce accidental overload. The **PLAYER** tab has guarded invulnerability/ammo/power event buttons; **WORLD** has time-offset and time-scale presets. `Esc` closes the menu. The **UNLOCKS** tab is explanatory only: spawning a model or changing a temporary power does not unlock it in your campaign save.
+
+Use `--host` / `--join` only for the separate co-op transport prototype. That transport is not connected to JC3 gameplay state; both players should leave the session if any error occurs. Do not install the optional `version.dll` proxy into the game folder for this prototype.
