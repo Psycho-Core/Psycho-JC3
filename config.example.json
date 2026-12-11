@@ -1,0 +1,17 @@
+{
+  "name": "Family JC3 Freeroam",
+  "description": "Private Just Cause 3 multiplayer for family and friends",
+  "maxPlayers": 2,
+  "password": "CHANGE-THIS-BEFORE-HOSTING",
+  "host": "0.0.0.0",
+  "port": 4200,
+  "queryPort": 4201,
+  "steamPort": 4202,
+  "httpPort": 4203,
+  "maxTickRate": 60,
+  "requiredDLC": [],
+  "logo": "",
+  "bannerUploadUrl": "https://platform-services.just-cause.mp/server-banners/upload",
+  "logLevel": 2,
+  "announce": false
+}
