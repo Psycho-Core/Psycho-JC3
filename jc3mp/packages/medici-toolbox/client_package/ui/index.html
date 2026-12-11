@@ -17,6 +17,7 @@
       <button class="tab active" data-page="player">PLAYER</button>
       <button class="tab" data-page="arsenal">ARSENAL</button>
       <button class="tab" data-page="vehicles">VEHICLES</button>
+      <button class="tab" data-page="objects">OBJECTS</button>
       <button class="tab" data-page="world">WORLD</button>
       <button class="tab" data-page="progress">PROGRESSION</button>
     </nav>
@@ -26,20 +27,27 @@
       <div class="action-grid">
         <button class="action" id="heal"><span class="icon">+</span><span><b>RESTORE HEALTH</b><small>Set health to 100</small></span></button>
         <button class="action" id="invulnerable"><span class="icon shield">◇</span><span><b>TOGGLE INVULNERABILITY</b><small>Session-only player flag</small></span></button>
+        <button class="action" id="respawn"><span class="icon">↻</span><span><b>RESPAWN</b><small>Return to your respawn point</small></span></button>
+      </div>
+      <div class="card">
+        <p class="eyebrow">CHANGE CHARACTER SKIN</p>
+        <label>MODEL NAME<input id="skin" maxlength="64" placeholder="exact game model name"></label>
+        <button class="primary" id="set-skin">APPLY SKIN</button>
+        <p class="hint">Experimental: the exact model must be supported by this game install.</p>
       </div>
       <div class="card">
         <p class="eyebrow">TELEPORT TO COORDINATES</p>
         <div class="fields three"><label>X<input id="x" type="number" step="1" placeholder="0"></label><label>Y<input id="y" type="number" step="1" placeholder="0"></label><label>Z<input id="z" type="number" step="1" placeholder="0"></label></div>
-        <button class="primary" id="teleport">SET WAYPOINT</button>
+        <button class="primary" id="teleport">SET POSITION</button>
       </div>
     </section>
 
     <section class="page" id="page-arsenal">
-      <p class="eyebrow">WEAPON DELIVERY</p>
+      <p class="eyebrow">WEAPON INVENTORY</p>
       <div class="card">
         <label>WEAPON MODEL HASH<input id="weapon-hash" inputmode="numeric" placeholder="e.g. 2307691279"></label>
         <label>AMMO<input id="ammo" type="number" min="1" max="9999" value="120"></label>
-        <button class="primary" id="give-weapon">GIVE &amp; EQUIP</button>
+        <div class="button-row"><button class="primary" id="give-weapon">GIVE &amp; EQUIP</button><button class="secondary" id="remove-weapon">REMOVE WEAPON</button></div>
         <p class="hint">Use a valid model hash supported by your game/DLC. Unknown hashes may be ignored.</p>
       </div>
     </section>
@@ -49,13 +57,30 @@
       <div class="card">
         <label>VEHICLE MODEL HASH<input id="vehicle-hash" inputmode="numeric" placeholder="e.g. 28454791"></label>
         <button class="primary" id="spawn-vehicle">SPAWN NEAR ME</button>
-        <p class="hint">One vehicle is requested beside you. Model availability depends on installed game content and JC3:MP support.</p>
+        <p class="hint">Use a supported numeric model hash. The server remembers only your most recently spawned toolbox vehicle for tune/repair/remove actions.</p>
       </div>
+      <div class="card">
+        <p class="eyebrow">LAST TOOLBOX VEHICLE</p>
+        <label>PRIMARY COLOR (RGB 0–16777215)<input id="vehicle-color" type="number" min="0" max="16777215" value="16755200"></label>
+        <label class="check"><input id="nitro" type="checkbox"> ENABLE NITRO</label>
+        <label class="check"><input id="turbo" type="checkbox"> ENABLE TURBO JUMP</label>
+        <div class="button-row"><button class="primary" id="tune-vehicle">APPLY</button><button class="secondary" id="repair-vehicle">REPAIR</button><button class="danger" id="destroy-vehicle">REMOVE</button></div>
+      </div>
+    </section>
+
+    <section class="page" id="page-objects">
+      <p class="eyebrow">WORLD OBJECTS</p>
+      <div class="card">
+        <label>OBJECT MODEL NAME<input id="object-model" maxlength="80" placeholder="e.g. glowstick_yellow"></label>
+        <button class="primary" id="spawn-object">SPAWN OBJECT NEAR ME</button>
+        <p class="hint">Uses the JC3:MP GameObject API. Names must match the game's spawn/model catalog. The server tracks up to 25 objects created by this menu.</p>
+      </div>
+      <button class="danger wide" id="clear-objects">REMOVE MY TOOLBOX OBJECTS</button>
     </section>
 
     <section class="page" id="page-world">
       <p class="eyebrow">WORLD TOOLS</p>
-      <div class="notice"><strong>NOT ENABLED IN THIS BUILD</strong><p>Weather, time, props, NPCs and destruction controls need verified JC3:MP APIs and safe model catalogs. This panel will only expose actions after those are tested.</p></div>
+      <div class="notice"><strong>NOT ENABLED IN THIS BUILD</strong><p>Changing time/weather, arbitrary physics, NPC/animal control, explosions and world destruction need verified JC3:MP API support and safe catalogs. This panel will only expose actions after those are tested.</p></div>
     </section>
 
     <section class="page" id="page-progress">
@@ -63,7 +88,7 @@
       <div class="notice warning"><strong>CAMPAIGN UNLOCKS ARE NOT AVAILABLE HERE</strong><p>This menu runs on a JC3:MP server, not inside a vanilla campaign save. It cannot permanently unlock campaign gear, vehicles, missions or liberation progress. No save files are edited.</p></div>
     </section>
 
-    <footer><span class="status-dot"></span><span id="status">READY · PRIVATE SERVER TOOLBOX</span><span class="footnote">ESC not bound · use CLOSE</span></footer>
+    <footer><span class="status-dot"></span><span id="status">READY · PRIVATE SERVER TOOLBOX</span><span class="footnote">Use CLOSE to return</span></footer>
   </main>
   <script src="main.js"></script>
 </body>

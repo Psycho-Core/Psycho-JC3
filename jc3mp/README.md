@@ -20,10 +20,11 @@ The prototype accepts numeric model hashes. A valid number does not guarantee th
 ## Currently implemented
 
 - `/toolbox` opens a dark, responsive menu with Player, Arsenal, Vehicles, World, and Progression tabs.
-- Player: set health to 100, toggle the server `invulnerable` flag, teleport to entered coordinates.
-- Arsenal: grant/equip a weapon by numeric model hash with an ammo cap.
-- Vehicles: spawn one vehicle by numeric model hash beside the requesting player.
-- World/Progression: clearly disabled notices; no claims of working campaign unlocks or unsynchronised world edits.
+- Player: set health to 100, toggle the server `invulnerable` flag, respawn at the configured respawn point, set a skin/model name, and teleport to entered coordinates.
+- Arsenal: grant/equip or remove a weapon by numeric model hash; ammo is capped.
+- Vehicles: spawn by numeric model hash; tune color, nitro and turbo jump; repair or remove the last vehicle spawned through this menu.
+- Objects: spawn a GameObject by model name, with a 25-object cap per player and a cleanup action.
+- World/Progression: clearly disabled notices; no claims of working campaign unlocks or unsupported world edits.
 - Server validates input ranges and throttles requests. The menu sends requests to the server; it does not spawn entities locally.
 
 ## Smoke test

@@ -2,8 +2,12 @@
 // This package does not edit campaign save files or unlock vanilla campaign progression.
 
 const MAX_HASH = 0xFFFFFFFF;
+const MAX_COORDINATE = 50000;
 const ACTION_COOLDOWN_MS = 450;
+const MAX_TOOLBOX_OBJECTS = 25;
 const lastActionAt = new Map();
+const lastVehicleByPlayer = new Map();
+const objectsByPlayer = new Map();
 
 function reply(player, message) {
   jcmp.network.Invoke(player, 'toolbox/result', String(message).slice(0, 180));
@@ -26,21 +30,64 @@ function validHash(value) {
 }
 
 function validCoordinate(value) {
-  return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 50000;
+  return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= MAX_COORDINATE;
+}
+
+function validModelName(value) {
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(value);
+}
+
+function lastVehicle(player) {
+  const vehicle = lastVehicleByPlayer.get(player.networkId);
+  if (!vehicle || vehicle.destroyed) {
+    lastVehicleByPlayer.delete(player.networkId);
+    return null;
+  }
+  return vehicle;
 }
 
 jcmp.network.AddHandler('toolbox/spawn-vehicle', (player, modelHash) => {
   if (!allowed(player)) return;
   if (!validHash(modelHash)) return reply(player, 'Vehicle model hash must be an unsigned 32-bit integer.');
-
   try {
     const p = player.position;
-    const spawnAt = new Vector3f(p.x + 5, p.y, p.z);
-    new Vehicle(modelHash, spawnAt, player.rotation);
+    const vehicle = new Vehicle(modelHash, new Vector3f(p.x + 5, p.y, p.z), player.rotation);
+    lastVehicleByPlayer.set(player.networkId, vehicle);
     reply(player, 'Spawn request sent. Unsupported or DLC-only models may not appear.');
   } catch (error) {
     print('[medici-toolbox] vehicle spawn failed: ' + String(error));
     reply(player, 'Vehicle spawn failed. Check the model hash and server log.');
+  }
+});
+
+jcmp.network.AddHandler('toolbox/vehicle-action', (player, action, primaryColor, nitro, turboJump) => {
+  if (!allowed(player)) return;
+  const vehicle = lastVehicle(player);
+  if (!vehicle) return reply(player, 'Spawn a toolbox vehicle first.');
+  try {
+    if (action === 'repair') {
+      vehicle.Repair();
+      return reply(player, 'Last toolbox vehicle repaired.');
+    }
+    if (action === 'destroy') {
+      vehicle.Destroy();
+      lastVehicleByPlayer.delete(player.networkId);
+      return reply(player, 'Last toolbox vehicle removed.');
+    }
+    if (action !== 'tune') return reply(player, 'Unknown vehicle action.');
+    if (!Number.isInteger(primaryColor) || primaryColor < 0 || primaryColor > 0xFFFFFF) {
+      return reply(player, 'Color must be a 24-bit RGB integer.');
+    }
+    if (typeof nitro !== 'boolean' || typeof turboJump !== 'boolean') {
+      return reply(player, 'Invalid vehicle options.');
+    }
+    vehicle.primaryColor = primaryColor;
+    vehicle.nitroEnabled = nitro;
+    vehicle.turboJumpEnabled = turboJump;
+    reply(player, 'Last toolbox vehicle updated.');
+  } catch (error) {
+    print('[medici-toolbox] vehicle action failed: ' + String(error));
+    reply(player, 'Vehicle action failed on this server build.');
   }
 });
 
@@ -50,13 +97,24 @@ jcmp.network.AddHandler('toolbox/give-weapon', (player, modelHash, ammo) => {
   if (typeof ammo !== 'number' || !Number.isInteger(ammo) || ammo < 1 || ammo > 9999) {
     return reply(player, 'Ammo must be a whole number from 1 to 9999.');
   }
-
   try {
     player.GiveWeapon(modelHash, ammo, true);
     reply(player, 'Weapon request sent. Unsupported models may be ignored by the game.');
   } catch (error) {
     print('[medici-toolbox] weapon request failed: ' + String(error));
     reply(player, 'Weapon request failed. Check the model hash and server log.');
+  }
+});
+
+jcmp.network.AddHandler('toolbox/remove-weapon', (player, modelHash) => {
+  if (!allowed(player)) return;
+  if (!validHash(modelHash)) return reply(player, 'Weapon model hash must be an unsigned 32-bit integer.');
+  try {
+    const removed = player.RemoveWeapon(modelHash);
+    reply(player, removed ? 'Weapon removed.' : 'That weapon was not in your inventory.');
+  } catch (error) {
+    print('[medici-toolbox] remove weapon failed: ' + String(error));
+    reply(player, 'Could not remove that weapon on this server build.');
   }
 });
 
@@ -82,6 +140,31 @@ jcmp.network.AddHandler('toolbox/toggle-invulnerable', player => {
   }
 });
 
+jcmp.network.AddHandler('toolbox/respawn', player => {
+  if (!allowed(player)) return;
+  try {
+    player.Respawn();
+    reply(player, 'Respawn requested at your respawn point.');
+  } catch (error) {
+    print('[medici-toolbox] respawn failed: ' + String(error));
+    reply(player, 'Respawn failed on this server build.');
+  }
+});
+
+jcmp.network.AddHandler('toolbox/set-skin', (player, skin) => {
+  if (!allowed(player)) return;
+  if (typeof skin !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(skin)) {
+    return reply(player, 'Skin name must contain only letters, numbers, _ or - (max 64).');
+  }
+  try {
+    player.skin = skin;
+    reply(player, 'Skin request sent. Use an exact model name supported by your game.');
+  } catch (error) {
+    print('[medici-toolbox] skin change failed: ' + String(error));
+    reply(player, 'Could not change skin on this server build.');
+  }
+});
+
 jcmp.network.AddHandler('toolbox/teleport', (player, x, y, z) => {
   if (!allowed(player)) return;
   if (![x, y, z].every(validCoordinate)) {
@@ -94,6 +177,37 @@ jcmp.network.AddHandler('toolbox/teleport', (player, x, y, z) => {
     print('[medici-toolbox] teleport failed: ' + String(error));
     reply(player, 'Teleport failed. Check the coordinates and server log.');
   }
+});
+
+jcmp.network.AddHandler('toolbox/spawn-object', (player, model) => {
+  if (!allowed(player)) return;
+  if (!validModelName(model)) return reply(player, 'Object model must be 1–80 letters, numbers, _ or -.');
+  try {
+    const p = player.position;
+    const object = new GameObject(model, new Vector3f(p.x + 2, p.y, p.z), player.rotation);
+    const objects = objectsByPlayer.get(player.networkId) || [];
+    objects.push(object);
+    while (objects.length > MAX_TOOLBOX_OBJECTS) {
+      const oldest = objects.shift();
+      try { oldest.Destroy(); } catch (_) { }
+    }
+    objectsByPlayer.set(player.networkId, objects);
+    reply(player, 'Object spawn request sent. Unknown model names may not appear.');
+  } catch (error) {
+    print('[medici-toolbox] object spawn failed: ' + String(error));
+    reply(player, 'Object spawn failed. Check the model name and server log.');
+  }
+});
+
+jcmp.network.AddHandler('toolbox/clear-objects', player => {
+  if (!allowed(player)) return;
+  const objects = objectsByPlayer.get(player.networkId) || [];
+  let removed = 0;
+  for (const object of objects) {
+    try { object.Destroy(); removed += 1; } catch (_) { }
+  }
+  objectsByPlayer.delete(player.networkId);
+  reply(player, 'Removed ' + removed + ' toolbox object(s).');
 });
 
 const chat = jcmp.events.Call('chat:service')[0];

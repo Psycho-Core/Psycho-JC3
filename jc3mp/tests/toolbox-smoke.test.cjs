@@ -7,14 +7,14 @@ const packageRoot = path.resolve(__dirname, '../packages/medici-toolbox');
 const handlers = new Map();
 const outgoing = [];
 const spawnedVehicles = [];
+const spawnedObjects = [];
 let registeredCommand;
+let now = 1000;
 
-const chat = {
-  register(command) { registeredCommand = command; },
-};
+const chat = { register(command) { registeredCommand = command; } };
 
 const context = {
-  Date,
+  Date: { now: () => now },
   Map,
   Number,
   String,
@@ -25,7 +25,17 @@ const context = {
   },
   Vehicle: class Vehicle {
     constructor(hash, position, rotation) {
-      spawnedVehicles.push({ hash, position, rotation });
+      Object.assign(this, { hash, position, rotation, destroyed: false });
+      this.Repair = () => { this.repaired = true; };
+      this.Destroy = () => { this.destroyed = true; };
+      spawnedVehicles.push(this);
+    }
+  },
+  GameObject: class GameObject {
+    constructor(model, position, rotation) {
+      Object.assign(this, { model, position, rotation, destroyed: false });
+      this.Destroy = () => { this.destroyed = true; };
+      spawnedObjects.push(this);
     }
   },
   jcmp: {
@@ -49,6 +59,8 @@ const player = (id = 1) => ({
   health: 55,
   invulnerable: false,
   GiveWeapon(hash, ammo, equip) { this.weapon = { hash, ammo, equip }; },
+  RemoveWeapon(hash) { this.removedHash = hash; return true; },
+  Respawn() { this.respawned = true; },
 });
 
 const alice = player(1);
@@ -59,35 +71,71 @@ handlers.get('toolbox/spawn-vehicle')(alice, 28454791);
 assert.equal(spawnedVehicles.length, 1);
 assert.equal(spawnedVehicles[0].hash, 28454791);
 assert.equal(spawnedVehicles[0].position.x, 15);
+now += 1000;
+handlers.get('toolbox/vehicle-action')(alice, 'tune', 0x123456, true, false);
+assert.equal(spawnedVehicles[0].primaryColor, 0x123456);
+assert.equal(spawnedVehicles[0].nitroEnabled, true);
+assert.equal(spawnedVehicles[0].turboJumpEnabled, false);
+now += 1000;
+handlers.get('toolbox/vehicle-action')(alice, 'repair');
+assert.equal(spawnedVehicles[0].repaired, true);
+now += 1000;
+handlers.get('toolbox/vehicle-action')(alice, 'destroy');
+assert.equal(spawnedVehicles[0].destroyed, true);
 
 const invalidHashPlayer = player(2);
+now += 1000;
 handlers.get('toolbox/spawn-vehicle')(invalidHashPlayer, -1);
 assert.equal(spawnedVehicles.length, 1, 'rejects invalid vehicle hashes');
 assert.match(outgoing.at(-1).args[0], /unsigned 32-bit/);
 
 const weaponPlayer = player(3);
+now += 1000;
 handlers.get('toolbox/give-weapon')(weaponPlayer, 2307691279, 120);
 assert.deepEqual(weaponPlayer.weapon, { hash: 2307691279, ammo: 120, equip: true });
+now += 1000;
+handlers.get('toolbox/remove-weapon')(weaponPlayer, 2307691279);
+assert.equal(weaponPlayer.removedHash, 2307691279);
 
 const healPlayer = player(4);
+now += 1000;
 handlers.get('toolbox/heal')(healPlayer);
 assert.equal(healPlayer.health, 100);
 
 const invulnerablePlayer = player(5);
+now += 1000;
 handlers.get('toolbox/toggle-invulnerable')(invulnerablePlayer);
 assert.equal(invulnerablePlayer.invulnerable, true);
+now += 1000;
+handlers.get('toolbox/respawn')(invulnerablePlayer);
+assert.equal(invulnerablePlayer.respawned, true);
+now += 1000;
+handlers.get('toolbox/set-skin')(invulnerablePlayer, 'rebel_skin_01');
+assert.equal(invulnerablePlayer.skin, 'rebel_skin_01');
 
 const teleportPlayer = player(6);
+now += 1000;
 handlers.get('toolbox/teleport')(teleportPlayer, 1, 2, 3);
 assert.equal(teleportPlayer.position.x, 1);
 assert.equal(teleportPlayer.position.y, 2);
 assert.equal(teleportPlayer.position.z, 3);
 
 const badTeleportPlayer = player(7);
+now += 1000;
 handlers.get('toolbox/teleport')(badTeleportPlayer, 1, Infinity, 3);
 assert.deepEqual(badTeleportPlayer.position, { x: 10, y: 20, z: 30 }, 'rejects invalid coordinates');
 
-const throttledPlayer = player(8);
+const objectPlayer = player(8);
+now += 1000;
+handlers.get('toolbox/spawn-object')(objectPlayer, 'glowstick_yellow');
+assert.equal(spawnedObjects.length, 1);
+assert.equal(spawnedObjects[0].model, 'glowstick_yellow');
+now += 1000;
+handlers.get('toolbox/clear-objects')(objectPlayer);
+assert.equal(spawnedObjects[0].destroyed, true);
+
+const throttledPlayer = player(9);
+now += 1000;
 handlers.get('toolbox/heal')(throttledPlayer);
 const before = outgoing.length;
 handlers.get('toolbox/heal')(throttledPlayer);
