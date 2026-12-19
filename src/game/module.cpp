@@ -136,6 +136,7 @@ uint64_t g_lastSpawnTick = 0;
 PropertyLookup g_originalPropertyLookup = nullptr;
 void* g_catalogRelay = nullptr;
 bool g_modelCatalogHookInstalled = false;
+bool g_gamePauseRequestedByMenu = false;
 
 void SetMessage(std::string message) {
     std::lock_guard<std::mutex> lock(g_messageMutex);
@@ -433,8 +434,9 @@ bool TriggerKnownEvent(const char* eventName) {
         return false;
     }
     static constexpr const char* kAllowedEvents[] = {
-        "ply.invulnerable", "ply.vulnerable", "ply.unlimitedammo.enable", "ply.unlimitedammo.disable",
-        "ply.ammo.givemax", "ply.bavarium.upgrade.enable", "ply.bavarium.upgrade.disable",
+        "ply.invulnerable", "ply.vulnerable", "ply.pause", "ply.unpause",
+        "ply.unlimitedammo.enable", "ply.unlimitedammo.disable", "ply.ammo.givemax",
+        "ply.bavarium.upgrade.enable", "ply.bavarium.upgrade.disable",
         "ply.lacrima.forcefield.enable", "ply.lacrima.forcefield.disable",
     };
     if (!g_menu.gameBuildSupported) {
@@ -523,6 +525,10 @@ void CloseMenu() {
     g_menu.open = false;
     ui_input::SetCapture(false);
     ClearMenuInputQueue();
+    if (g_gamePauseRequestedByMenu) {
+        g_gamePauseRequestedByMenu = false;
+        TriggerKnownEvent("ply.unpause");
+    }
 }
 
 void OpenMenu() {
@@ -532,7 +538,12 @@ void OpenMenu() {
     g_menu.modelFieldFocused = true;
     g_modelCatalog.Invalidate();
     SetMessage(g_menu.gameBuildSupported ? "TYPE A MODEL NAME, THEN CLICK SPAWN" : "THIS GAME BUILD IS NOT VERIFIED");
-    ui_input::SetCapture(true);
+    ui_input::SetCapture(true);  // The core swallows game keyboard/mouse/controller input while the overlay is active.
+    g_gamePauseRequestedByMenu = false;
+    if (g_menu.gameBuildSupported && !g_networkSessionActive.load(std::memory_order_relaxed)) {
+        g_gamePauseRequestedByMenu = TriggerKnownEvent("ply.pause");
+        if (!g_gamePauseRequestedByMenu) SetMessage("MENU OPEN - PAUSE EVENT COULD NOT BE SENT");
+    }
 }
 
 void CycleModelCategory() {
@@ -840,6 +851,7 @@ public:
     }
 
     void OnSessionStart(net::Session&) override {
+        if (g_menu.open) CloseMenu();  // release local pause before the network-session guard is enabled
         g_networkSessionActive.store(true, std::memory_order_relaxed);
     }
     void OnSessionEnd() override { g_networkSessionActive.store(false, std::memory_order_relaxed); }
