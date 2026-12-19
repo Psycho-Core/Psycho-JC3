@@ -1,16 +1,70 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <cstdint>
 #include <mutex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace mc {
+
+enum class ModelCategory : size_t { All, Vehicles, Weapons, Characters, Animals, Props, Count };
+
+inline constexpr const char* ModelCategoryName(ModelCategory category) {
+    switch (category) {
+        case ModelCategory::Vehicles: return "VEHICLES";
+        case ModelCategory::Weapons: return "WEAPONS";
+        case ModelCategory::Characters: return "CHARACTERS";
+        case ModelCategory::Animals: return "ANIMALS";
+        case ModelCategory::Props: return "PROPS";
+        case ModelCategory::All:
+        default: return "ALL";
+    }
+}
+
+// Resource names do not carry a verified type field in the hooked lookup, so
+// these are transparent keyword groupings; names that do not match remain in All.
+inline bool ModelNameMatchesCategory(std::string_view name, ModelCategory category) {
+    if (category == ModelCategory::All) return true;
+    std::string folded(name);
+    std::transform(folded.begin(), folded.end(), folded.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+
+    static constexpr std::array<std::string_view, 13> vehicles = {
+        "vehicle", "car", "truck", "heli", "aircraft", "plane", "boat", "ship", "bike", "motorcycle", "tank", "chopper", "jet"};
+    static constexpr std::array<std::string_view, 10> weapons = {
+        "weapon", "gun", "pistol", "rifle", "shotgun", "rocket", "grenade", "launcher", "ammo", "explosive"};
+    static constexpr std::array<std::string_view, 11> characters = {
+        "character", "char", "rico", "npc", "rebel", "soldier", "civilian", "enemy", "guard", "military", "di_ravello"};
+    static constexpr std::array<std::string_view, 10> animals = {
+        "animal", "deer", "goat", "fish", "shark", "bird", "dog", "cow", "boar", "whale"};
+    static constexpr std::array<std::string_view, 8> props = {
+        "prop", "barrel", "crate", "object", "container", "wreck", "debris", "item"};
+
+    switch (category) {
+        case ModelCategory::Vehicles:
+            return std::any_of(vehicles.begin(), vehicles.end(), [&](auto word) { return folded.find(word) != std::string::npos; });
+        case ModelCategory::Weapons:
+            return std::any_of(weapons.begin(), weapons.end(), [&](auto word) { return folded.find(word) != std::string::npos; });
+        case ModelCategory::Characters:
+            return std::any_of(characters.begin(), characters.end(), [&](auto word) { return folded.find(word) != std::string::npos; });
+        case ModelCategory::Animals:
+            return std::any_of(animals.begin(), animals.end(), [&](auto word) { return folded.find(word) != std::string::npos; });
+        case ModelCategory::Props:
+            return std::any_of(props.begin(), props.end(), [&](auto word) { return folded.find(word) != std::string::npos; });
+        case ModelCategory::All:
+        case ModelCategory::Count:
+        default:
+            return true;
+    }
+}
 
 struct ModelCatalogPage {
     size_t index = 0;

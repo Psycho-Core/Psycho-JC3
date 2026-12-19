@@ -111,6 +111,8 @@ struct MenuState {
     int page = 0;
     std::string modelName;
     std::string modelFilter;
+    ModelCategory modelCategory = ModelCategory::All;
+    ModelCategory cachedCategory = ModelCategory::Count;
     int suggestionOffset = 0;
     int recentIndex = -1;
     std::string cachedModelQuery;
@@ -154,16 +156,19 @@ std::string FoldModelName(std::string value) {
 
 std::vector<std::string> ModelChoices() {
     const std::string query = FoldModelName(g_menu.modelFilter);
+    const ModelCategory category = g_menu.modelCategory;
     const uint64_t catalogGeneration = g_modelCatalog.Generation();
     const uint64_t recentGeneration = g_recentGeneration.load(std::memory_order_relaxed);
-    if (g_menu.cachedModelQuery == query && g_menu.cachedCatalogGeneration == catalogGeneration &&
+    if (g_menu.cachedModelQuery == query && g_menu.cachedCategory == category &&
+        g_menu.cachedCatalogGeneration == catalogGeneration &&
         g_menu.cachedRecentGeneration == recentGeneration) return g_menu.modelChoices;
-    if (g_menu.cachedModelQuery != query) g_menu.suggestionOffset = 0;
+    if (g_menu.cachedModelQuery != query || g_menu.cachedCategory != category) g_menu.suggestionOffset = 0;
     g_menu.recentIndex = -1;
 
     std::vector<std::string> choices;
     auto add = [&](const std::string& name) {
-        if (!query.empty() && FoldModelName(name).find(query) == std::string::npos) return;
+        if (!ModelNameMatchesCategory(name, category) ||
+            (!query.empty() && FoldModelName(name).find(query) == std::string::npos)) return;
         if (std::find(choices.begin(), choices.end(), name) == choices.end()) choices.push_back(name);
     };
     auto addRecent = [&] {
@@ -183,6 +188,7 @@ std::vector<std::string> ModelChoices() {
     if (choices.empty() && query.empty()) choices.push_back("glowstick_yellow");
 
     g_menu.cachedModelQuery = query;
+    g_menu.cachedCategory = category;
     g_menu.cachedCatalogGeneration = catalogGeneration;
     g_menu.cachedRecentGeneration = recentGeneration;
     g_menu.modelChoices = choices;
@@ -529,6 +535,15 @@ void OpenMenu() {
     ui_input::SetCapture(true);
 }
 
+void CycleModelCategory() {
+    const size_t categoryCount = static_cast<size_t>(ModelCategory::Count);
+    const size_t next = (static_cast<size_t>(g_menu.modelCategory) + 1) % categoryCount;
+    g_menu.modelCategory = static_cast<ModelCategory>(next);
+    g_menu.suggestionOffset = 0;
+    g_menu.recentIndex = -1;
+    SetMessage(std::string("CATEGORY: ") + ModelCategoryName(g_menu.modelCategory) + " (NAME-BASED FILTER)");
+}
+
 void MoveSuggestionSelection(int direction) {
     const auto choices = ModelChoices();
     if (choices.empty()) return;
@@ -622,7 +637,9 @@ void ProcessMenuInput() {
             const float col1 = left + 20.0f;
             const float col2 = left + 34.0f + colW;
             if (g_menu.page == 1) {
-                if (Hit(x, y, left + panelW - 170, top + 104, 152, 22)) {
+                if (Hit(x, y, left + panelW - 250, top + 104, 110, 22)) {
+                    CycleModelCategory();
+                } else if (Hit(x, y, left + panelW - 130, top + 104, 110, 22)) {
                     g_modelCatalog.Invalidate();
                     SetMessage("MODEL VIEW REFRESHED - CATALOG GROWS AS GAME LOADS RESOURCES");
                 } else if (Hit(x, y, left + panelW - 166, top + 178, 68, 20)) {
@@ -705,8 +722,11 @@ void DrawMenu(render::DrawList& list, float width, float height) {
 
     if (g_menu.page == 1) {
         list.Text(left + 22, top + 112, "MODEL NAME", 13, 0xFFE5B35C);
-        list.Rect(left + panelW - 170, top + 104, 152, 22, 0xFF35444D);
-        list.Text(left + panelW - 158, top + 110, "REFRESH VIEW", 10, 0xFFF1F3F4);
+        list.Rect(left + panelW - 250, top + 104, 110, 22, 0xFF35444D);
+        list.Text(left + panelW - 242, top + 110,
+                  std::string("CATEGORY: ") + ModelCategoryName(g_menu.modelCategory), 9, 0xFFF1F3F4);
+        list.Rect(left + panelW - 130, top + 104, 110, 22, 0xFF35444D);
+        list.Text(left + panelW - 122, top + 110, "REFRESH VIEW", 10, 0xFFF1F3F4);
         list.Rect(left + 18, top + 130, panelW - 36, 42, g_menu.modelFieldFocused ? 0xFFB78138 : 0xFF3D4951);
         list.Rect(left + 20, top + 132, panelW - 40, 38, 0xFF0E141A);
         list.Text(left + 30, top + 142, g_menu.modelName.empty() ? "type a model name..." : g_menu.modelName, 16, 0xFFF3F4F5);
@@ -734,7 +754,7 @@ void DrawMenu(render::DrawList& list, float width, float height) {
             list.Rect(left + 18, rowY, panelW - 36, 24, selected ? 0xFF594323 : 0xFF27333C);
             list.Text(left + 30, rowY + 5, choices[index], 12, 0xFFD6DDE1);
         }
-        list.Text(left + 22, top + 310, "Search vehicle/weapon/character/prop; Up/Down select, PageUp/PgDn browse.", 10, 0xFFCFD6DA);
+        list.Text(left + 22, top + 310, "Categories use name keywords; unknown assets stay in ALL. Up/Down select; PgUp/PgDn browse.", 9, 0xFFCFD6DA);
         list.Rect(left + 18, top + 326, 210, 48, 0xFFB77A2F);
         list.Text(left + 37, top + 342, "SPAWN SELECTED", 15, 0xFFFFFFFF);
     } else if (g_menu.page == 0) {

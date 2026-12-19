@@ -37,6 +37,10 @@ int main() {
     assert(xxlMatches.size() == 7);
     assert(catalog.Search("VEHICLE").size() == 2);
     assert(catalog.Search("missing").empty());
+    assert(mc::ModelNameMatchesCategory("xxl_vehicle_bavarium", mc::ModelCategory::Vehicles));
+    assert(mc::ModelNameMatchesCategory("xxl_weapon_rifle", mc::ModelCategory::Weapons));
+    assert(mc::ModelNameMatchesCategory("custom_unknown_asset", mc::ModelCategory::All));
+    assert(!mc::ModelNameMatchesCategory("custom_unknown_asset", mc::ModelCategory::Weapons));
 
     // Search returns the full filtered set; the UI, not the catalog, paginates results.
     for (int item = 0; item < 8; ++item) catalog.Add("xxl_catalog_item_" + std::to_string(item));
