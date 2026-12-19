@@ -1,0 +1,77 @@
+name: Windows prototype release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: New prerelease tag, for example v0.1.0-preview.1
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  catalog-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Compile and run catalog regression test
+        run: |
+          c++ -std=c++20 -Wall -Wextra -Wpedantic -Werror -pthread tests/model_catalog.test.cpp -o /tmp/model-catalog-test
+          /tmp/model-catalog-test
+
+  build-and-release:
+    needs: catalog-test
+    runs-on: windows-2022
+    steps:
+      - name: Check out source and pinned core
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Validate release tag
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          if ($env:RELEASE_TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') {
+            throw "Use a version tag such as v0.1.0-preview.1"
+          }
+          gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$env:RELEASE_TAG" *> $null
+          if ($LASTEXITCODE -eq 0) { throw "The tag $env:RELEASE_TAG already exists; choose a new prerelease tag" }
+
+      - name: Build launcher and native menu
+        shell: cmd
+        run: build.cmd
+
+      - name: Package prototype binaries and usage guide
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'medici-jc3-release'
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item 'out/MediciCoop.exe' $stage
+          Copy-Item 'out/medicicoop.dll' $stage
+          Copy-Item 'out/medicicoop_proxy.dll' $stage
+          Copy-Item 'docs/PROTOTYPE-BUILD.md' (Join-Path $stage 'PROTOTYPE-BUILD.md')
+          Copy-Item 'docs/THIRD-PARTY-NOTICES.md' (Join-Path $stage 'THIRD-PARTY-NOTICES.md')
+          $archive = Join-Path $env:RUNNER_TEMP 'medici-jc3-windows-prototype.zip'
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive -Force
+          "RELEASE_ARCHIVE=$archive" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Publish prerelease with build assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          $notes = @'
+          Windows build of the Medici local vanilla JC3 menu prototype.
+
+          **Experimental and not yet verified in-game.** Use only in offline single-player and back up saves. The menu is guarded to the executable fingerprint listed in `src/game/game_info.cpp`. XXL/DLC asset coverage is not guaranteed. Weapon-related models in SPAWN are world objects, not inventory grants; permanent campaign unlocks are not implemented. The bundled proxy DLL is optional and should not be installed for ordinary local-menu use.
+          '@
+          $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          Set-Content -Path $notesPath -Value $notes -Encoding utf8
+          gh release create $env:RELEASE_TAG $env:RELEASE_ARCHIVE --target $env:GITHUB_SHA --title "Medici JC3 $env:RELEASE_TAG" --notes-file $notesPath --prerelease
